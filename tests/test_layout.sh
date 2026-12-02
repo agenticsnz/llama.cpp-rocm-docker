@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests where the repository keeps its build files: the Dockerfile lives at
-# src/docker/Dockerfile.rocm, and build-rocm.sh finds it there.
+# src/docker/Dockerfile.rocm, and scripts/build-rocm.sh finds it there.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -36,7 +36,7 @@ copy_tree() {
     local tree="$LAYOUT_TREES/$1"
     rm -rf "$tree"
     mkdir -p "$tree/src/docker"
-    cp -r "$SRC/build-rocm.sh" "$SRC/scripts" "$SRC/build-conf" "$SRC/conf" "$tree/"
+    cp -r "$SRC/scripts" "$SRC/build-conf" "$SRC/conf" "$tree/"
     cp "$SRC/src/docker/Dockerfile.rocm" "$tree/src/docker/"
     printf '%s\n' "$tree"
 }
@@ -50,7 +50,7 @@ cat > "$TREE/conf/llamacpp-arg.env" <<'ENV'
 LLAMA_CPP_VERSION=v0.5.0
 CMAKE_BUILD_VERBOSE=--verbose
 ENV
-"$TREE/build-rocm.sh" --arch-env "$TREE/conf/amd-gfx1200.env" --rocm-env "$TREE/conf/amd-7.14.1.env" \
+"$TREE/scripts/build-rocm.sh" --arch-env "$TREE/conf/amd-gfx1200.env" --rocm-env "$TREE/conf/amd-7.14.1.env" \
     --config-env "$TREE/conf/build-config.env" --llamacpp-env "$TREE/conf/llamacpp-arg.env" \
     --source "$SRC" --dry-run >"$LAYOUT_TREES/arg.out" 2>"$LAYOUT_TREES/arg.err"
 rc=$?
@@ -59,6 +59,40 @@ if grep -qxF -- "--build-arg CMAKE_BUILD_VERBOSE=--verbose" "$LAYOUT_TREES/arg.o
     note_pass "emits: --build-arg CMAKE_BUILD_VERBOSE=--verbose"
 else
     note_fail "expected line: --build-arg CMAKE_BUILD_VERBOSE=--verbose"
+fi
+
+echo
+echo "== the build script is at scripts/build-rocm.sh =="
+if [ -f "$SRC/scripts/build-rocm.sh" ]; then note_pass "scripts/build-rocm.sh exists"
+else note_fail "scripts/build-rocm.sh not found"; fi
+if [ ! -e "$SRC/build-rocm.sh" ]; then note_pass "build-rocm.sh is absent from the root"
+else note_fail "build-rocm.sh still exists at the root"; fi
+
+echo
+echo "== a relative invocation from the root resolves the Dockerfile =="
+# Scenario: a real build (no --dry-run) run as scripts/build-rocm.sh from the
+# repository root, with a stubbed docker that records its argv. The -f argument
+# must name src/docker/Dockerfile.rocm under the repository root.
+FAKE_SOURCE="$LAYOUT_TREES/fakesrc"
+mkdir -p "$LAYOUT_TREES/stubbin" "$FAKE_SOURCE/.devops"
+: > "$FAKE_SOURCE/.devops/rocm.Dockerfile"
+cat > "$LAYOUT_TREES/stubbin/docker" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$STUB_LOG"
+STUB
+chmod +x "$LAYOUT_TREES/stubbin/docker"
+(
+    cd "$SRC" && STUB_LOG="$LAYOUT_TREES/argv.log" PATH="$LAYOUT_TREES/stubbin:$PATH" \
+        bash scripts/build-rocm.sh --arch-env "$SRC/conf/amd-gfx1200.env" --rocm-env "$SRC/conf/amd-7.14.1.env" \
+        --config-env "$SRC/conf/build-config.env" --llamacpp-env "$SRC/conf/llamacpp-v0.5.0.env" \
+        --source "$FAKE_SOURCE" >"$LAYOUT_TREES/rel.out" 2>"$LAYOUT_TREES/rel.err"
+)
+rc=$?
+if [ "$rc" = "0" ]; then note_pass "relative real run exits 0"; else note_fail "relative real run exit was $rc, want 0"; fi
+if [ "$(sed -n '/^-f$/{n;p;}' "$LAYOUT_TREES/argv.log")" = "$SRC/src/docker/Dockerfile.rocm" ]; then
+    note_pass "-f names $SRC/src/docker/Dockerfile.rocm"
+else
+    note_fail "-f did not name $SRC/src/docker/Dockerfile.rocm"
 fi
 
 echo

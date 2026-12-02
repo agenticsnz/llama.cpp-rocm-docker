@@ -35,9 +35,13 @@ ROCM_ENV_PATH=''
 CONFIG_ENV_PATH=''
 LLAMACPP_ENV_PATH=''
 
-# Directory holding this script, so the build can reference our src/docker/Dockerfile.rocm
-# by absolute path while the build context stays the llama.cpp source tree.
+# Directory holding this script, which lives in scripts/ beside its helper tools.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Repository root, the parent of scripts/, where the build files and the llama.cpp cache live.
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+# Our Dockerfile, referenced by absolute path while the build context stays the llama.cpp source tree.
+DOCKERFILE_PATH="$ROOT_DIR/src/docker/Dockerfile.rocm"
+MANIFEST_TOOL="$SCRIPT_DIR/release_manifest_tool.sh"
 
 # Key to owning axis. A key absent from this map is not axis-specific, so it is
 # treated as neutral and passed through whichever file set it.
@@ -274,14 +278,14 @@ require_keys_present() {
 # so a key valid for the current Dockerfile passes with no network access.
 reject_unknown_llamacpp_keys() {
     local dockerfile_line stored_key key
-    [ -r "$SCRIPT_DIR/src/docker/Dockerfile.rocm" ] || \
-        die "cannot read '$SCRIPT_DIR/src/docker/Dockerfile.rocm' to validate keys in '$LLAMACPP_ENV_PATH': the version file's keys are checked against its ARG declarations, so the build cannot proceed without it."
+    [ -r "$DOCKERFILE_PATH" ] || \
+        die "cannot read '$DOCKERFILE_PATH' to validate keys in '$LLAMACPP_ENV_PATH': the version file's keys are checked against its ARG declarations, so the build cannot proceed without it."
     declare -A declared_args=()
     while IFS= read -r dockerfile_line; do
         if [[ "$dockerfile_line" =~ ^[[:space:]]*ARG[[:space:]]+([A-Za-z0-9_]+) ]]; then
             declared_args["${BASH_REMATCH[1]}"]=1
         fi
-    done < "$SCRIPT_DIR/src/docker/Dockerfile.rocm"
+    done < "$DOCKERFILE_PATH"
     for stored_key in "${!FILE_VALUE[@]}"; do
         case "$stored_key" in
             "$LLAMACPP_ENV_PATH|"*) ;;
@@ -361,7 +365,7 @@ emit_resolved_arguments() {
 read_manifest_key() {
     local key="$1" tool_output
     command -v yq >/dev/null 2>&1 || die "yq v4 is required on PATH to read build-conf/project-release.yaml."
-    tool_output="$("$SCRIPT_DIR/scripts/release_manifest_tool.sh" --get "$key" 2>&1)" || \
+    tool_output="$("$MANIFEST_TOOL" --get "$key" 2>&1)" || \
         die "could not read '$key' from build-conf/project-release.yaml: $tool_output"
     printf '%s' "$tool_output"
 }
@@ -457,12 +461,12 @@ parse_arguments() {
 
 # Fetch the llama.cpp source at the resolved tag when --source was omitted.
 # A supplied --source tree is used as-is. The default tree lives in
-# llama.cpp/<tag> beside this script. Runs after the --dry-run early return,
+# llama.cpp/<tag> at the repository root. Runs after the --dry-run early return,
 # so argument resolution never touches the network.
 ensure_source_context() {
     local llama_tag cached_dir
     llama_tag="${RESOLVED_VALUE[LLAMA_CPP_VERSION]}"
-    cached_dir="$SCRIPT_DIR/llama.cpp/$llama_tag"
+    cached_dir="$ROOT_DIR/llama.cpp/$llama_tag"
     [ -n "$SOURCE_DIR" ] && return 0
     if [ -d "$cached_dir/.git" ] && [ -f "$cached_dir/$UPSTREAM_DOCKERFILE_PATH" ]; then
         SOURCE_DIR="$cached_dir"
@@ -471,7 +475,7 @@ ensure_source_context() {
     if [ -e "$cached_dir" ]; then
         rm -rf "$cached_dir" || die "could not clear unusable cached source at '$cached_dir' before fetching llama.cpp $llama_tag."
     fi
-    mkdir -p "$SCRIPT_DIR/llama.cpp" || die "could not create source cache at '$SCRIPT_DIR/llama.cpp' for llama.cpp $llama_tag."
+    mkdir -p "$ROOT_DIR/llama.cpp" || die "could not create source cache at '$ROOT_DIR/llama.cpp' for llama.cpp $llama_tag."
     git clone --depth 1 --branch "$llama_tag" \
         "$LLAMA_CPP_REPOSITORY" "$cached_dir" || \
         die "could not fetch llama.cpp $llama_tag from '$LLAMA_CPP_REPOSITORY'. Pass a local checkout via --source instead."
@@ -536,7 +540,7 @@ main() {
         build_arguments+=(--progress=plain)
         build_arguments+=(--build-arg CMAKE_BUILD_VERBOSE=--verbose)
     fi
-    build_arguments+=(-f "$SCRIPT_DIR/src/docker/Dockerfile.rocm" "$SOURCE_DIR")
+    build_arguments+=(-f "$DOCKERFILE_PATH" "$SOURCE_DIR")
 
     docker build "${build_arguments[@]}" || die "docker build failed for '$image_reference'. The build log above names the failing step."
 }

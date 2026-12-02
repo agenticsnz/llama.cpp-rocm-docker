@@ -6,7 +6,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$(cd "$HERE/.." && pwd)"
-SCRIPT="$SRC/build-rocm.sh"
+SCRIPT="$SRC/scripts/build-rocm.sh"
 # Directory holding the four axis env files the build script reads.
 CONF="$SRC/conf"
 SCRATCH="$(mktemp -d)"
@@ -593,14 +593,14 @@ copy_tree() {  # copy_tree <name>: copies the build tree into .tmp and prints it
     local tree="$MANIFEST_TREES/$1"
     rm -rf "$tree"
     mkdir -p "$tree"
-    cp -r "$SRC/build-rocm.sh" "$SRC/scripts" "$SRC/build-conf" "$SRC/conf" "$tree/"
+    cp -r "$SRC/scripts" "$SRC/build-conf" "$SRC/conf" "$tree/"
     mkdir -p "$tree/src/docker"
     cp "$SRC/src/docker/Dockerfile.rocm" "$tree/src/docker/"
     printf '%s\n' "$tree"
 }
 run_copy() {  # run_copy <tree> <out> <err>: dry run of a copied tree's script, prints exit status
     local tree="$1"
-    "$tree/build-rocm.sh" --arch-env "$tree/conf/amd-gfx1200.env" --rocm-env "$tree/conf/amd-7.14.1.env" \
+    "$tree/scripts/build-rocm.sh" --arch-env "$tree/conf/amd-gfx1200.env" --rocm-env "$tree/conf/amd-7.14.1.env" \
         --config-env "$tree/conf/build-config.env" --llamacpp-env "$tree/conf/llamacpp-v0.5.0.env" \
         --source "$SRC" --dry-run >"$2" 2>"$3"
     echo $?
@@ -824,7 +824,7 @@ echo "== the push path omits the latest tag for a dev build =="
 TREE="$(copy_tree push-dev)"
 set_is_dev "$TREE" true
 STUB_LOG="$SCRATCH/argv-pd.log" PATH="$SCRATCH/stubbin:$PATH" \
-    "$TREE/build-rocm.sh" --arch-env "$TREE/conf/amd-gfx1200.env" --rocm-env "$TREE/conf/amd-7.14.1.env" \
+    "$TREE/scripts/build-rocm.sh" --arch-env "$TREE/conf/amd-gfx1200.env" --rocm-env "$TREE/conf/amd-7.14.1.env" \
     --config-env "$TREE/conf/build-config.env" --llamacpp-env "$TREE/conf/llamacpp-v0.5.0.env" --source "$SCRATCH/fakesrc" \
     >"$SCRATCH/pd1" 2>&1
 rc=$?
@@ -841,7 +841,7 @@ echo "== the push path includes the latest tag for a non-dev build =="
 TREE="$(copy_tree push-nondev)"
 set_is_dev "$TREE" false
 STUB_LOG="$SCRATCH/argv-pn.log" PATH="$SCRATCH/stubbin:$PATH" \
-    "$TREE/build-rocm.sh" --arch-env "$TREE/conf/amd-gfx1200.env" --rocm-env "$TREE/conf/amd-7.14.1.env" \
+    "$TREE/scripts/build-rocm.sh" --arch-env "$TREE/conf/amd-gfx1200.env" --rocm-env "$TREE/conf/amd-7.14.1.env" \
     --config-env "$TREE/conf/build-config.env" --llamacpp-env "$TREE/conf/llamacpp-v0.5.0.env" --source "$SCRATCH/fakesrc" \
     >"$SCRATCH/pn1" 2>&1
 rc=$?
