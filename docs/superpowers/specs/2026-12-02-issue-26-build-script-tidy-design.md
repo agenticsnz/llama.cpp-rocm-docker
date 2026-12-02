@@ -21,7 +21,7 @@
 
 ## Constraints
 
-- The 134 passing checks in `tests/test_build_args.sh` must keep passing. The 7 existing `is_dev` tag failures are out of scope.
+- The 140 passing checks in `tests/test_build_args.sh` must keep passing. The `is_dev` tag expectations were fixed in #42.
 - The build context stays the llama.cpp source tree. The Dockerfile is passed by absolute path, as it is today.
 - Git-tracked files move with `git mv`. The `llama.cpp/` folder is untracked and gitignored, so it is removed with a plain delete.
 
@@ -232,8 +232,8 @@ Scenario: the existing argument tests still pass
 Scenario: tests/test_build_args.sh reports the same passing count
   Given the branch after the change
   When tests/test_build_args.sh runs
-  Then 134 checks pass
-  And the 7 existing is_dev tag checks are the only failures
+  Then 140 checks pass
+  And no check fails
 ```
 
 ## What's left to the builder

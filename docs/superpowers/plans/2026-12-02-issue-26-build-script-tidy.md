@@ -160,7 +160,7 @@ Create `tests/test_source_cache.sh`. Each test is one scenario, using the spec's
 
 Scenarios to write, one test each:
 - `an omitted --source clones into .tmp/llama.cpp/<tag>`: the recorded `git clone` target is `<ROOT>/.tmp/llama.cpp/<tag>`.
-- `a valid cached checkout is reused without cloning`: `.tmp/llama.cpp/<tag>/.git` and `.tmp/llama.cpp/<tag>/src/docker/Dockerfile.rocm`... no: `.tmp/llama.cpp/<tag>/.git` plus the upstream Dockerfile path from `UPSTREAM_DOCKERFILE_PATH`. Expect no `git clone` call.
+- `a valid cached checkout is reused without cloning`: `.tmp/llama.cpp/<tag>/.git` plus the upstream Dockerfile path from `UPSTREAM_DOCKERFILE_PATH`. Expect no `git clone` call.
 - `an invalid cached checkout is removed before cloning`: `.tmp/llama.cpp/<tag>` exists with no `.git`. Expect the directory to be removed and a clone to target it.
 - `a failed clone names the tag and repository`: stub `git clone` exits 1. Expect non-zero exit and stderr containing the tag and `https://github.com/ggml-org/llama.cpp.git`.
 - `--source skips the cache entirely`: pass `--source`. Expect no clone and no `.tmp/llama.cpp` directory.
