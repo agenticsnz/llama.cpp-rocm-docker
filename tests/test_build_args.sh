@@ -863,5 +863,16 @@ run_copy "$TREE" "$SCRATCH/h1" "$SCRATCH/he1" >/dev/null
 if grep -q 'HF_UI_VERSION' "$SCRATCH/h1"; then note_fail "HF_UI_VERSION is emitted without the key"; else note_pass "no HF_UI_VERSION argument without the key"; fi
 
 echo
+echo "== every llama.cpp version file pins HF_UI_VERSION to a bNNNN build tag =="
+for version_file in "$CONF"/llamacpp-*.env; do
+    version_name="$(basename "$version_file")"
+    if grep -qE '^HF_UI_VERSION=b[0-9]+$' "$version_file"; then
+        note_pass "$version_name pins HF_UI_VERSION"
+    else
+        note_fail "$version_name does not pin HF_UI_VERSION to a bNNNN tag"
+    fi
+done
+
+echo
 printf '=== %d passed, %d failed ===\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

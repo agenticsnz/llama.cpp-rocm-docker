@@ -23,6 +23,7 @@ readonly LLAMA_CPP_REPOSITORY='https://github.com/ggml-org/llama.cpp.git'
 readonly ROCM_BASE="${ROCM_BASE:-rocm/dev-ubuntu-24.04:7.14.1-full}"
 readonly ROCM_CORE_DIR="${ROCM_CORE_DIR:-/opt/rocm/core-7.14}"
 readonly GPU_TARGET="${GPU_TARGET:-gfx1200}"
+readonly HF_UI_VERSION="$(sed -n 's/^HF_UI_VERSION=//p' "$PROJECT_ROOT/conf/llamacpp-v0.5.0.env")"
 readonly UPSTREAM_DOCKERFILE_PATH='.devops/rocm.Dockerfile'
 
 # The size ceiling. The trimmed ROCm tree measures about 1211 MB and the
@@ -107,6 +108,7 @@ if ! nice -n 19 ionice -c 3 docker build --progress=plain --target runtime \
         --build-arg "ROCM_BASE=$ROCM_BASE" \
         --build-arg "ROCM_CORE_DIR=$ROCM_CORE_DIR" \
         --build-arg "GPU_TARGET=$GPU_TARGET" \
+        --build-arg "HF_UI_VERSION=$HF_UI_VERSION" \
         -f "$DOCKERFILE" -t "$TEST_IMAGE" "$LLAMA_CPP_SOURCE_DIR" \
         > "$BUILD_LOG" 2>&1; then
     printf 'FAIL the runtime stage did not build. Last 20 lines of %s:\n' "$BUILD_LOG"

@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- The Dockerfile content is byte-identical after the move; `release_version` does not change.
+- The Dockerfile content is unchanged by the move. The UI pin in Task 5 is the only later change to it, and `release_version` stays `1.2.0` because the release is a dev build.
 - `--source` behaviour, argument handling, axis ownership rules, dry-run output and tag composition are unchanged.
 - Git-tracked files move with `git mv`. The local `llama.cpp/` folder is untracked and is removed with `rm -rf`.
 - Test scratch files go under `.tmp/`, never `/tmp`.
@@ -48,8 +48,8 @@ Create `tests/test_layout.sh` with these checks, using the harness's `note_pass`
 test -f "$SRC/src/docker/Dockerfile.rocm"  -> pass/fail
 test ! -e "$SRC/Dockerfile.rocm"           -> pass/fail
 
-# Scenario: the moved Dockerfile is byte-identical to the original
-git -C "$SRC" show 29baba8:Dockerfile.rocm | cmp -s - "$SRC/src/docker/Dockerfile.rocm"
+# Scenario: the moved Dockerfile is unchanged apart from the HF_UI_VERSION pin (Task 5)
+git -C "$SRC" show af52abb:src/docker/Dockerfile.rocm | diff - "$SRC/src/docker/Dockerfile.rocm" | grep '^[<>]' | grep -c '^[<>]'
 ```
 
 - [ ] **Step 2: Run the test to verify it fails**
@@ -250,9 +250,57 @@ Refs #26"
 
 ---
 
+### Task 5: Pin the UI bundle version through the llama.cpp axis
+
+**Files:**
+- Modify: `conf/llamacpp-v0.5.0.env` (add `HF_UI_VERSION=b11146` and the header requirement)
+- Modify: `scripts/build-rocm.sh` (`KEY_AXIS` entry for `HF_UI_VERSION`)
+- Modify: `src/docker/Dockerfile.rocm` (`ARG HF_UI_VERSION`; cmake environment, set only when non-empty)
+- Modify: `tests/test_build_args.sh` (emission check; every version file pins a `bNNNN` tag)
+- Modify: `tests/test_layout.sh` (Dockerfile diff check against `af52abb`)
+- Modify: `tests/test_build_stage.sh`, `tests/test_runtime_stage.sh` (pass the value to `docker build`)
+
+**Interfaces:**
+- Consumes: the llama.cpp axis mapping in `KEY_AXIS` from Task 2
+- Produces: `HF_UI_VERSION` as a resolved build argument, read by the Dockerfile's cmake step
+
+- [ ] **Step 1: Write the failing emission check**
+
+In `tests/test_build_args.sh`, assert that a dry run emits `--build-arg HF_UI_VERSION=b11146` for `conf/llamacpp-v0.5.0.env`.
+
+- [ ] **Step 2: Run the test to verify it fails**
+
+Run: `bash tests/test_build_args.sh | grep HF_UI`
+Expected: FAIL with "expected line: --build-arg HF_UI_VERSION=b11146".
+
+- [ ] **Step 3: Add the key, the axis mapping and the Dockerfile wiring**
+
+Add `HF_UI_VERSION=b11146` to the version file, `[HF_UI_VERSION]=llamacpp` to `KEY_AXIS`, `ARG HF_UI_VERSION` to the build stage, and prefix the cmake command with `env ${HF_UI_VERSION:+HF_UI_VERSION=${HF_UI_VERSION}}` so an empty value is not exported.
+
+- [ ] **Step 4: Run the tests to verify they pass**
+
+Run: `bash tests/test_build_args.sh | tail -1` and `bash tests/test_layout.sh | tail -1`
+Expected: `0 failed` for both.
+
+- [ ] **Step 5: Verify the stage and runtime tests against v0.5.0**
+
+Run: `bash tests/test_build_stage.sh | tail -1` and `bash tests/test_runtime_stage.sh | tail -1`
+Expected: the build stage reports 13 passed, 0 failed. The runtime stage builds; its device checks need `/dev/kfd` and `/dev/dri`, so they fail on a host without a GPU and are reported separately.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add conf scripts src tests
+git commit -m "Pin the llama.cpp v0.5.0 UI bundle through the version file
+
+Refs #26"
+```
+
+---
+
 ## Self-Review
 
-**1. Spec coverage:** Script location (Task 2), Dockerfile location and identity (Task 1), Dockerfile use and key check (Tasks 1 and 2), source cache clone, reuse, invalid, failed, `--source`, working directory (Task 3), ignore rules and local cleanup (Task 4), references and docs (Tasks 1, 2 and 4), regression count (every task). All spec scenarios are covered.
+**1. Spec coverage:** Script location (Task 2), Dockerfile location and identity (Task 1), Dockerfile use and key check (Tasks 1 and 2), source cache clone, reuse, invalid, failed, `--source`, working directory (Task 3), ignore rules and local cleanup (Task 4), references and docs (Tasks 1, 2 and 4), regression count (every task), UI bundle pin (Task 5). All spec scenarios are covered.
 
 **2. Step scan:** Each step names the file, the line range or the scenario, and the expected result. Code bodies are limited to the layout test fragments; the script body is left to the implementer because the signatures and values are fixed by the spec.
 
