@@ -40,6 +40,10 @@ EXPECTED_LLAMA_CPP_VERSION="$(conf_key llamacpp-v0.5.0.env LLAMA_CPP_VERSION)"
 # Port the version file declares for the image's server and healthcheck.
 EXPECTED_LLAMA_ARG_PORT="$(conf_key llamacpp-v0.5.0.env LLAMA_ARG_PORT)"
 EXPECTED_IMAGE_VERSION="$(sed -n 's/^release_version: "\(.*\)"/\1/p' "$SRC/build-conf/project-release.yaml")"
+# A dev build appends -dev to the image version and publishes no latest tag.
+EXPECTED_IS_DEV="$(sed -n 's/^is_dev: *\(.*\)$/\1/p' "$SRC/build-conf/project-release.yaml")"
+EXPECTED_TAG_SUFFIX=''
+[ "$EXPECTED_IS_DEV" = 'true' ] && EXPECTED_TAG_SUFFIX='-dev'
 # Image reference layout mirrors build_image_reference (registry, fixed
 # label root and repository, llama version, ROCm version, arch, image version).
 EXPECTED_IMAGE_REF="$EXPECTED_REGISTRY/agenticsnz/llama.cpp-$EXPECTED_LLAMA_CPP_VERSION-amd-$EXPECTED_ROCM_VERSION-$EXPECTED_ARCH_STRING"
@@ -85,9 +89,11 @@ expect_line "$SCRATCH/o1" "--build-arg GGML_CUDA_FA_QUANTS=$EXPECTED_FA_QUANTS"
 expect_line "$SCRATCH/o1" "--build-arg LLAMA_CPP_VERSION=$EXPECTED_LLAMA_CPP_VERSION"
 expect_line "$SCRATCH/o1" "--build-arg LLAMA_ARG_PORT=$EXPECTED_LLAMA_ARG_PORT"
 expect_line "$SCRATCH/o1" \
-    "--tag $EXPECTED_IMAGE_REF:$EXPECTED_IMAGE_VERSION"
-expect_line "$SCRATCH/o1" \
-    "--tag $EXPECTED_IMAGE_REF:latest"
+    "--tag $EXPECTED_IMAGE_REF:$EXPECTED_IMAGE_VERSION$EXPECTED_TAG_SUFFIX"
+if [ -z "$EXPECTED_TAG_SUFFIX" ]; then
+    expect_line "$SCRATCH/o1" \
+        "--tag $EXPECTED_IMAGE_REF:latest"
+fi
 
 echo
 echo "== the deprecated all-quants key is set by no env file =="
@@ -147,7 +153,7 @@ rc=$(run_dry "$SCRATCH/v1" "$SCRATCH/ve1" \
     "$CONF/llamacpp-v0.5.0.env")
 if [ "$rc" = "0" ]; then note_pass "exit 0 on the four-file invocation"; else note_fail "exit was $rc, want 0"; fi
 expect_line "$SCRATCH/v1" "--build-arg LLAMA_CPP_VERSION=$EXPECTED_LLAMA_CPP_VERSION"
-expect_line "$SCRATCH/v1" "--tag $EXPECTED_IMAGE_REF:$EXPECTED_IMAGE_VERSION"
+expect_line "$SCRATCH/v1" "--tag $EXPECTED_IMAGE_REF:$EXPECTED_IMAGE_VERSION$EXPECTED_TAG_SUFFIX"
 
 echo
 echo "== LLAMA_CPP_VERSION lives in the version file, not the neutral file =="
@@ -577,7 +583,7 @@ echo "== the image version comes from release_version in the manifest =="
 # config value.
 rc=$(run_dry "$SCRATCH/m1" "$SCRATCH/me1" \
     "$CONF/amd-gfx1200.env" "$CONF/amd-7.14.1.env" "$CONF/build-config.env" "$CONF/llamacpp-v0.5.0.env")
-expect_line "$SCRATCH/m1" "--tag $EXPECTED_IMAGE_REF:$EXPECTED_IMAGE_VERSION"
+expect_line "$SCRATCH/m1" "--tag $EXPECTED_IMAGE_REF:$EXPECTED_IMAGE_VERSION$EXPECTED_TAG_SUFFIX"
 
 echo
 echo "== a changed manifest version changes the tag =="
@@ -600,7 +606,7 @@ run_copy() {  # run_copy <tree> <out> <err>: dry run of a copied tree's script, 
 TREE="$(copy_tree bump)"
 sed -i 's/^release_version: .*/release_version: "1.3.0"/' "$TREE/build-conf/project-release.yaml"
 run_copy "$TREE" "$SCRATCH/m2" "$SCRATCH/me2" >/dev/null
-expect_line "$SCRATCH/m2" "--tag $EXPECTED_IMAGE_REF:1.3.0"
+expect_line "$SCRATCH/m2" "--tag $EXPECTED_IMAGE_REF:1.3.0$EXPECTED_TAG_SUFFIX"
 
 echo
 echo "== a missing release_version exits non-zero =="
@@ -687,7 +693,7 @@ TREE="$(copy_tree version-line-tag)"
 printf 'VERSION=9.9.9\n' >> "$TREE/conf/build-config.env"
 rc=$(run_copy "$TREE" "$SCRATCH/x1" "$SCRATCH/xe1")
 if [ "$rc" = "0" ]; then note_pass "exit 0"; else note_fail "exit was $rc, want 0"; fi
-expect_line "$SCRATCH/x1" "--tag $EXPECTED_IMAGE_REF:$EXPECTED_IMAGE_VERSION"
+expect_line "$SCRATCH/x1" "--tag $EXPECTED_IMAGE_REF:$EXPECTED_IMAGE_VERSION$EXPECTED_TAG_SUFFIX"
 
 echo
 echo "== a VERSION line in the build config warns and names the manifest =="
@@ -713,7 +719,7 @@ rc=$( ( export VERSION=9.9.9
   run_dry "$SCRATCH/x3" "$SCRATCH/xe3" \
     "$CONF/amd-gfx1200.env" "$CONF/amd-7.14.1.env" "$CONF/build-config.env" "$CONF/llamacpp-v0.5.0.env" ) )
 if [ "$rc" = "0" ]; then note_pass "exit 0"; else note_fail "exit was $rc, want 0"; fi
-expect_line "$SCRATCH/x3" "--tag $EXPECTED_IMAGE_REF:$EXPECTED_IMAGE_VERSION"
+expect_line "$SCRATCH/x3" "--tag $EXPECTED_IMAGE_REF:$EXPECTED_IMAGE_VERSION$EXPECTED_TAG_SUFFIX"
 
 echo
 echo "== a shell VERSION export adds no VERSION build argument =="
