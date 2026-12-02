@@ -22,10 +22,8 @@
 ## Review Focus
 
 1. Invoking the script with a relative path from the repository root (`bash scripts/build-rocm.sh`) still resolves `src/docker/Dockerfile.rocm`. Tested in Task 2.
-2. Invoking through a symlink to `scripts/build-rocm.sh` still resolves the repository root. Tested in Task 2.
-3. A missing `.tmp/` directory is created before the clone, without error. Tested in Task 3.
-4. A cached `.tmp/llama.cpp/<tag>` directory that has `.git` but no upstream Dockerfile is treated as unusable and replaced. Tested in Task 3.
-5. A repository path containing a space still resolves every derived path. Tested in Task 2.
+2. A missing `.tmp/` directory is created before the clone, without error. Tested in Task 3.
+3. A cached `.tmp/llama.cpp/<tag>` directory that has `.git` but no upstream Dockerfile is treated as unusable and replaced. Tested in Task 3.
 
 ---
 

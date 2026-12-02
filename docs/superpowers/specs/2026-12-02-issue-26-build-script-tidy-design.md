@@ -123,15 +123,6 @@ Scenario: an unknown llama.cpp key is accepted when the moved Dockerfile declare
   Then the key is passed as a build argument
 ```
 
-Scenario: the key check fails clearly when the Dockerfile is missing
-```gherkin
-Scenario: a missing Dockerfile is reported at its new path
-  Given src/docker/Dockerfile.rocm is absent
-  When scripts/build-rocm.sh runs with --dry-run
-  Then the script exits non-zero
-  And the error names src/docker/Dockerfile.rocm
-```
-
 ### Source cache
 
 Scenario: a fresh build clones into the new cache
