@@ -84,7 +84,9 @@ The fix is a llama.cpp axis key rather than logic in the script:
 
 Every new llama.cpp version that predates the shallow-clone logic needs this key. That requirement is recorded in #31's scope.
 
-Verified: a scratch copy of `Dockerfile.rocm` with `HF_UI_VERSION=b11146` built the v0.5.0 source to completion (exit 0), downloading the `b11146` bundle. Full-history clones were rejected because they download the whole history on every fresh cache to reach the same value. Deriving the value in the script was rejected in favour of the axis key, which keeps the choice visible in the version file.
+Why the pin lives in the version file: the value is a property of the llama.cpp release, not of the build machine, so it belongs beside `LLAMA_CPP_VERSION` where a reader changing the release will see it. Why the layout baseline moved: the Dockerfile now changes on purpose, so the move check compares against the moved commit `af52abb` and allows only the `HF_UI_VERSION` lines.
+
+Verified: a scratch copy of `Dockerfile.rocm` with `HF_UI_VERSION=b11146` built the v0.5.0 source to completion (exit 0), downloading the `b11146` bundle. The committed change then passed `tests/test_build_stage.sh` against v0.5.0 (13 passed, 0 failed). Full-history clones were rejected because they download the whole history on every fresh cache to reach the same value. Deriving the value in the script was rejected in favour of the axis key, which keeps the choice visible in the version file.
 
 ## Gherkin acceptance criteria
 
