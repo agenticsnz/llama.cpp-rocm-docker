@@ -19,9 +19,9 @@ not editing the script or Dockerfile.
 
 ## Build config files
 
-`build-rocm.sh` is driven by four configuration files, each owning one axis of
+`scripts/build-rocm.sh` is driven by four configuration files, each owning one axis of
 the build. Nothing about the image is hard-coded in the script or in
-`Dockerfile.rocm`.
+`src/docker/Dockerfile.rocm`.
 
 | File | Owns |
 |---|---|

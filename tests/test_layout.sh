@@ -96,5 +96,42 @@ else
 fi
 
 echo
+echo "== README refers to scripts/build-rocm.sh =="
+if [ -z "$(grep -nE '(^|[^/])build-rocm\.sh' "$SRC/README.md")" ]; then note_pass "every build-rocm.sh in README.md is scripts/build-rocm.sh"
+else note_fail "README.md names build-rocm.sh without the scripts/ prefix"; fi
+
+echo
+echo "== the local build guide caches under .tmp/llama.cpp =="
+GUIDE="$SRC/docs/local-build-guide.md"
+if grep -qF -- '.tmp/llama.cpp/<tag>/' "$GUIDE" && ! grep -qF -- '`llama.cpp/<tag>/`' "$GUIDE"; then
+    note_pass "guide caches under .tmp/llama.cpp/<tag>/"
+else
+    note_fail "guide does not name .tmp/llama.cpp/<tag>/ as the cache"
+fi
+
+echo
+echo "== .gitignore no longer lists llama.cpp/ and keeps .tmp/ =="
+if ! grep -q '^llama\.cpp/' "$SRC/.gitignore" && grep -q '^\.tmp/' "$SRC/.gitignore"; then
+    note_pass ".gitignore drops llama.cpp/ and keeps .tmp/"
+else
+    note_fail ".gitignore still lists llama.cpp/ or lost .tmp/"
+fi
+
+echo
+echo "== no test refers to the old root paths =="
+# test_layout.sh is excluded because its absence checks name the old paths on purpose.
+if [ -z "$(grep -rnE '(\./|\$SRC/|/)(build-rocm\.sh|Dockerfile\.rocm)' "$SRC/tests" --exclude=test_layout.sh \
+    | grep -vE 'scripts/build-rocm\.sh|src/docker/Dockerfile\.rocm')" ]; then
+    note_pass "no test names an old root path"
+else
+    note_fail "a test names an old root path"
+fi
+
+echo
+echo "== the local llama.cpp/ cache folder is absent =="
+if [ ! -d "$SRC/llama.cpp" ]; then note_pass "llama.cpp/ is absent from the repository root"
+else note_fail "llama.cpp/ still exists at the repository root"; fi
+
+echo
 printf '=== %d passed, %d failed ===\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

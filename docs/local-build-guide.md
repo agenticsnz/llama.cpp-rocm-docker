@@ -7,7 +7,7 @@
 - An amdgpu host driver on 30.x or 31.x (ROCm release numbers and amdgpu
   driver numbers are separate schemes)
 - A llama.cpp source checkout is fetched automatically at the tag named by
-  `LLAMA_CPP_VERSION` (cached under `llama.cpp/<tag>/`).
+  `LLAMA_CPP_VERSION` (cached under `.tmp/llama.cpp/<tag>/`).
   Pass `--source /path/to/llama.cpp` to build from a local tree instead.
 
 ## Building
@@ -17,7 +17,7 @@ invocation rather than guessing which axis was meant. The source tree is
 fetched automatically; `--source` is only needed for a local checkout:
 
 ```bash
-./build-rocm.sh \
+./scripts/build-rocm.sh \
   --arch-env conf/amd-gfx1200.env \
   --rocm-env conf/amd-7.14.1.env \
   --llamacpp-env conf/llamacpp-v0.5.0.env \
@@ -25,7 +25,7 @@ fetched automatically; `--source` is only needed for a local checkout:
 ```
 
 ```bash
-./build-rocm.sh \
+./scripts/build-rocm.sh \
   --arch-env conf/amd-gfx1200.env \
   --rocm-env conf/amd-7.14.1.env \
   --llamacpp-env conf/llamacpp-v0.5.0.env \
