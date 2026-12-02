@@ -70,7 +70,19 @@ The local `llama.cpp/` folder (665 MB, holding `v0.5.0`, `v0.8.0`, `v1.1.0`) is 
 
 ### Image version
 
-The Dockerfile's contents do not change, so `release_version` does not iterate under the rule in `CONTRIBUTING.md` line 27. This is the design's call. It is listed so the reviewer can check it.
+The move alone does not change the Dockerfile's contents. The UI fix below does change it, so `release_version` would iterate under the rule in `CONTRIBUTING.md` line 27, except that `is_dev: true` exempts a dev build. `release_version` therefore stays `1.2.0`. This is the partner's call and is recorded in `CONTRIBUTING.md`.
+
+### UI bundle version
+
+`tools/ui/CMakeLists.txt` in llama.cpp chooses the prebuilt web UI bundle from `HF_UI_VERSION`. When that variable is unset it derives the version from `LLAMA_BUILD_NUMBER`, which upstream sets from the commit count. A shallow clone, which `build-rocm.sh` makes, has a commit count of 1, so the derived version is `b1`. That bundle no longer exists, and the build falls back to `latest`, which lacks the required assets, so the build stops. Tags from v1.1.0 onward read a `bNNNN` build tag on the checked-out commit when the clone is shallow, so they are unaffected. Tags before that (v0.5.0, v1.0.0) are affected.
+
+The fix passes the checkout's own build tag as `HF_UI_VERSION`:
+
+- `build-rocm.sh` reads the tag with `git describe --tags --exact-match --match 'b[0-9]*' HEAD`. It does this only when the source is a shallow clone and the tag exists. A full checkout, or a shallow checkout with no build tag, passes nothing.
+- `Dockerfile.rocm` declares `ARG HF_UI_VERSION` and sets it in the environment of the `cmake` step, so an empty value leaves upstream's default in place.
+- `tests/test_build_stage.sh` passes the same value to its own `docker build`.
+
+Verified: a scratch copy of `Dockerfile.rocm` with `HF_UI_VERSION=b11146` built the v0.5.0 source to completion (exit 0), downloading the `b11146` bundle. Full-history clones were rejected because they download the whole history on every fresh cache to reach the same value.
 
 ## Gherkin acceptance criteria
 
@@ -223,6 +235,49 @@ Scenario: test scripts reference only the new paths
   Given the tests directory on the branch
   When it is searched for build-rocm.sh and Dockerfile.rocm
   Then every match is scripts/build-rocm.sh or src/docker/Dockerfile.rocm
+```
+
+### UI bundle version
+
+Scenario: a shallow checkout tagged with a build number passes that number
+```gherkin
+Scenario: a shallow checkout with a bNNNN tag on HEAD passes HF_UI_VERSION
+  Given a shallow llama.cpp checkout whose HEAD carries the tag b11146
+  When scripts/build-rocm.sh runs without --dry-run and without --source
+  Then the docker build receives --build-arg HF_UI_VERSION=b11146
+```
+
+Scenario: a shallow checkout without a build tag passes nothing
+```gherkin
+Scenario: a shallow checkout with no bNNNN tag passes no HF_UI_VERSION
+  Given a shallow llama.cpp checkout whose HEAD has no bNNNN tag
+  When scripts/build-rocm.sh runs without --dry-run and without --source
+  Then the docker build receives no HF_UI_VERSION build argument
+```
+
+Scenario: a full checkout passes nothing
+```gherkin
+Scenario: a full-history checkout passes no HF_UI_VERSION
+  Given a full-history llama.cpp checkout supplied with --source
+  When scripts/build-rocm.sh runs without --dry-run
+  Then the docker build receives no HF_UI_VERSION build argument
+```
+
+Scenario: the Dockerfile uses the value for the UI step
+```gherkin
+Scenario: the cmake step sees HF_UI_VERSION from the build argument
+  Given src/docker/Dockerfile.rocm declares ARG HF_UI_VERSION
+  When the Dockerfile is parsed
+  Then the cmake RUN step has HF_UI_VERSION in its environment
+```
+
+Scenario: the v0.5.0 build completes with the pinned bundle
+```gherkin
+Scenario: a v0.5.0 build downloads the b11146 bundle and completes
+  Given the llama.cpp v0.5.0 source and HF_UI_VERSION=b11146
+  When the build stage is built
+  Then the UI step downloads b11146
+  And the build exits with status 0
 ```
 
 ### Regression
