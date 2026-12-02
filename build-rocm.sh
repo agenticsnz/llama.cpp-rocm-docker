@@ -35,7 +35,7 @@ ROCM_ENV_PATH=''
 CONFIG_ENV_PATH=''
 LLAMACPP_ENV_PATH=''
 
-# Directory holding this script, so the build can reference our Dockerfile.rocm
+# Directory holding this script, so the build can reference our src/docker/Dockerfile.rocm
 # by absolute path while the build context stays the llama.cpp source tree.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -274,14 +274,14 @@ require_keys_present() {
 # so a key valid for the current Dockerfile passes with no network access.
 reject_unknown_llamacpp_keys() {
     local dockerfile_line stored_key key
-    [ -r "$SCRIPT_DIR/Dockerfile.rocm" ] || \
-        die "cannot read '$SCRIPT_DIR/Dockerfile.rocm' to validate keys in '$LLAMACPP_ENV_PATH': the version file's keys are checked against its ARG declarations, so the build cannot proceed without it."
+    [ -r "$SCRIPT_DIR/src/docker/Dockerfile.rocm" ] || \
+        die "cannot read '$SCRIPT_DIR/src/docker/Dockerfile.rocm' to validate keys in '$LLAMACPP_ENV_PATH': the version file's keys are checked against its ARG declarations, so the build cannot proceed without it."
     declare -A declared_args=()
     while IFS= read -r dockerfile_line; do
         if [[ "$dockerfile_line" =~ ^[[:space:]]*ARG[[:space:]]+([A-Za-z0-9_]+) ]]; then
             declared_args["${BASH_REMATCH[1]}"]=1
         fi
-    done < "$SCRIPT_DIR/Dockerfile.rocm"
+    done < "$SCRIPT_DIR/src/docker/Dockerfile.rocm"
     for stored_key in "${!FILE_VALUE[@]}"; do
         case "$stored_key" in
             "$LLAMACPP_ENV_PATH|"*) ;;
@@ -290,7 +290,7 @@ reject_unknown_llamacpp_keys() {
         key="${stored_key#*|}"
         [ -n "${KEY_AXIS[$key]:-}" ] && continue
         [ -n "${declared_args[$key]:-}" ] && continue
-        die "key $key is set in '$LLAMACPP_ENV_PATH' but is not a build argument: Dockerfile.rocm declares no ARG $key and no axis owns it, so docker would ignore it and the build would silently lose the setting. Fix the key, add 'ARG $key' to Dockerfile.rocm, or give the key an axis in KEY_AXIS."
+        die "key $key is set in '$LLAMACPP_ENV_PATH' but is not a build argument: src/docker/Dockerfile.rocm declares no ARG $key and no axis owns it, so docker would ignore it and the build would silently lose the setting. Fix the key, add 'ARG $key' to src/docker/Dockerfile.rocm, or give the key an axis in KEY_AXIS."
     done
 }
 
@@ -536,7 +536,7 @@ main() {
         build_arguments+=(--progress=plain)
         build_arguments+=(--build-arg CMAKE_BUILD_VERBOSE=--verbose)
     fi
-    build_arguments+=(-f "$SCRIPT_DIR/Dockerfile.rocm" "$SOURCE_DIR")
+    build_arguments+=(-f "$SCRIPT_DIR/src/docker/Dockerfile.rocm" "$SOURCE_DIR")
 
     docker build "${build_arguments[@]}" || die "docker build failed for '$image_reference'. The build log above names the failing step."
 }

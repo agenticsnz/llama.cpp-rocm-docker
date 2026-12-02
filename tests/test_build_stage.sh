@@ -9,7 +9,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$HERE/.." && pwd)"
-DOCKERFILE="$PROJECT_ROOT/Dockerfile.rocm"
+DOCKERFILE="$PROJECT_ROOT/src/docker/Dockerfile.rocm"
 BUILD_LOG="$HERE/../build-stage.log"
 
 # Pinned so the check compares like with like between runs. The tag is the

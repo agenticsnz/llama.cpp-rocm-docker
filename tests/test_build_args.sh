@@ -593,7 +593,9 @@ copy_tree() {  # copy_tree <name>: copies the build tree into .tmp and prints it
     local tree="$MANIFEST_TREES/$1"
     rm -rf "$tree"
     mkdir -p "$tree"
-    cp -r "$SRC/build-rocm.sh" "$SRC/Dockerfile.rocm" "$SRC/scripts" "$SRC/build-conf" "$SRC/conf" "$tree/"
+    cp -r "$SRC/build-rocm.sh" "$SRC/scripts" "$SRC/build-conf" "$SRC/conf" "$tree/"
+    mkdir -p "$tree/src/docker"
+    cp "$SRC/src/docker/Dockerfile.rocm" "$tree/src/docker/"
     printf '%s\n' "$tree"
 }
 run_copy() {  # run_copy <tree> <out> <err>: dry run of a copied tree's script, prints exit status

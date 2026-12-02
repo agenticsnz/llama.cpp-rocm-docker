@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DOCKERFILE="$HERE/../Dockerfile.rocm"
+DOCKERFILE="$HERE/../src/docker/Dockerfile.rocm"
 PASS=0; FAIL=0
 note_pass() { PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
 note_fail() { FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$1"; }
