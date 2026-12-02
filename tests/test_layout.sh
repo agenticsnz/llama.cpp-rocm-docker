@@ -7,6 +7,9 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$(cd "$HERE/.." && pwd)"
 # Commit that holds the Dockerfile at the repository root, before the move.
 ORIGINAL_COMMIT=29baba8
+# The commit that moved the Dockerfile without changing its content. Later edits
+# to the Dockerfile are checked against this baseline, not against ORIGINAL_COMMIT.
+MOVED_COMMIT=af52abb
 # Scratch trees for the script runs, kept under the gitignored .tmp/.
 LAYOUT_TREES="$SRC/.tmp/layout-tests"
 trap 'rm -rf "$LAYOUT_TREES"' EXIT
@@ -25,10 +28,11 @@ else note_fail "Dockerfile.rocm still exists at the root"; fi
 
 echo
 echo "== the moved Dockerfile is byte-identical to the original =="
-if git -C "$SRC" show "$ORIGINAL_COMMIT:Dockerfile.rocm" | cmp -s - "$SRC/src/docker/Dockerfile.rocm"; then
-    note_pass "content matches $ORIGINAL_COMMIT:Dockerfile.rocm"
+MOVED_DIFF="$(diff <(git -C "$SRC" show "$MOVED_COMMIT:src/docker/Dockerfile.rocm") "$SRC/src/docker/Dockerfile.rocm" | grep '^[<>]')"
+if [ "$(printf '%s\n' "$MOVED_DIFF" | grep -c '^[<>]')" -eq 3 ] && [ -z "$(printf '%s\n' "$MOVED_DIFF" | grep '^>' | grep -v 'HF_UI_VERSION')" ]; then
+    note_pass "content differs from $MOVED_COMMIT:src/docker/Dockerfile.rocm only by the HF_UI_VERSION ARG and cmake environment"
 else
-    note_fail "content differs from $ORIGINAL_COMMIT:Dockerfile.rocm"
+    note_fail "content differs from $MOVED_COMMIT:src/docker/Dockerfile.rocm beyond the HF_UI_VERSION change"
 fi
 
 # copy_tree <name>: copies the build inputs into a scratch tree and prints its path.

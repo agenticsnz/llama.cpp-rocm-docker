@@ -39,6 +39,8 @@ EXPECTED_REGISTRY="$(conf_key build-config.env REGISTRY)"
 EXPECTED_LLAMA_CPP_VERSION="$(conf_key llamacpp-v0.5.0.env LLAMA_CPP_VERSION)"
 # Port the version file declares for the image's server and healthcheck.
 EXPECTED_LLAMA_ARG_PORT="$(conf_key llamacpp-v0.5.0.env LLAMA_ARG_PORT)"
+# Build number tag the version file pins the web UI bundle to, for a shallow clone.
+EXPECTED_HF_UI_VERSION="$(conf_key llamacpp-v0.5.0.env HF_UI_VERSION)"
 EXPECTED_IMAGE_VERSION="$(sed -n 's/^release_version: "\(.*\)"/\1/p' "$SRC/build-conf/project-release.yaml")"
 # A dev build appends -dev to the image version and publishes no latest tag.
 EXPECTED_IS_DEV="$(sed -n 's/^is_dev: *\(.*\)$/\1/p' "$SRC/build-conf/project-release.yaml")"
@@ -88,6 +90,7 @@ expect_line "$SCRATCH/o1" "--build-arg GGML_NATIVE=$EXPECTED_GGML_NATIVE"
 expect_line "$SCRATCH/o1" "--build-arg GGML_CUDA_FA_QUANTS=$EXPECTED_FA_QUANTS"
 expect_line "$SCRATCH/o1" "--build-arg LLAMA_CPP_VERSION=$EXPECTED_LLAMA_CPP_VERSION"
 expect_line "$SCRATCH/o1" "--build-arg LLAMA_ARG_PORT=$EXPECTED_LLAMA_ARG_PORT"
+expect_line "$SCRATCH/o1" "--build-arg HF_UI_VERSION=$EXPECTED_HF_UI_VERSION"
 expect_line "$SCRATCH/o1" \
     "--tag $EXPECTED_IMAGE_REF:$EXPECTED_IMAGE_VERSION$EXPECTED_TAG_SUFFIX"
 if [ -z "$EXPECTED_TAG_SUFFIX" ]; then
@@ -851,6 +854,13 @@ if grep -q -- ':latest>$' "$SCRATCH/argv-pn.log"; then
 else
     note_fail "non-dev build hands docker no latest tag"
 fi
+
+echo
+echo "== a llama.cpp version file without HF_UI_VERSION emits no HF_UI_VERSION argument =="
+TREE="$(copy_tree no-hf-ui-version)"
+sed -i '/^HF_UI_VERSION=/d' "$TREE/conf/llamacpp-v0.5.0.env"
+run_copy "$TREE" "$SCRATCH/h1" "$SCRATCH/he1" >/dev/null
+if grep -q 'HF_UI_VERSION' "$SCRATCH/h1"; then note_fail "HF_UI_VERSION is emitted without the key"; else note_pass "no HF_UI_VERSION argument without the key"; fi
 
 echo
 printf '=== %d passed, %d failed ===\n' "$PASS" "$FAIL"

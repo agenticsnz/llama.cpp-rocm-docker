@@ -62,6 +62,7 @@ declare -A KEY_AXIS=(
     [GGML_NATIVE]=neutral
     [CMAKE_EXTRA_ARGS]=llamacpp
     [LLAMA_ARG_PORT]=llamacpp
+    [HF_UI_VERSION]=llamacpp
 )
 
 # Every key the build cannot proceed without, since the image reference or the

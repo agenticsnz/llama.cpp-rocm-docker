@@ -76,13 +76,15 @@ The move alone does not change the Dockerfile's contents. The UI fix below does 
 
 `tools/ui/CMakeLists.txt` in llama.cpp chooses the prebuilt web UI bundle from `HF_UI_VERSION`. When that variable is unset it derives the version from `LLAMA_BUILD_NUMBER`, which upstream sets from the commit count. A shallow clone, which `build-rocm.sh` makes, has a commit count of 1, so the derived version is `b1`. That bundle no longer exists, and the build falls back to `latest`, which lacks the required assets, so the build stops. Tags from v1.1.0 onward read a `bNNNN` build tag on the checked-out commit when the clone is shallow, so they are unaffected. Tags before that (v0.5.0, v1.0.0) are affected.
 
-The fix passes the checkout's own build tag as `HF_UI_VERSION`:
+The fix is a llama.cpp axis key rather than logic in the script:
 
-- `build-rocm.sh` reads the tag with `git describe --tags --exact-match --match 'b[0-9]*' HEAD`. It does this only when the source is a shallow clone and the tag exists. A full checkout, or a shallow checkout with no build tag, passes nothing.
-- `Dockerfile.rocm` declares `ARG HF_UI_VERSION` and sets it in the environment of the `cmake` step, so an empty value leaves upstream's default in place.
+- `conf/llamacpp-v0.5.0.env` sets `HF_UI_VERSION=b11146`, the `bNNNN` build tag on that release's commit. The key is owned by the llama.cpp axis (`KEY_AXIS`), so it reaches the build as a `--build-arg`.
+- `Dockerfile.rocm` declares `ARG HF_UI_VERSION` and passes it to the `cmake` step as an environment variable. An empty value is not exported, so upstream's default applies.
 - `tests/test_build_stage.sh` passes the same value to its own `docker build`.
 
-Verified: a scratch copy of `Dockerfile.rocm` with `HF_UI_VERSION=b11146` built the v0.5.0 source to completion (exit 0), downloading the `b11146` bundle. Full-history clones were rejected because they download the whole history on every fresh cache to reach the same value.
+Every new llama.cpp version that predates the shallow-clone logic needs this key. That requirement is recorded in #31's scope.
+
+Verified: a scratch copy of `Dockerfile.rocm` with `HF_UI_VERSION=b11146` built the v0.5.0 source to completion (exit 0), downloading the `b11146` bundle. Full-history clones were rejected because they download the whole history on every fresh cache to reach the same value. Deriving the value in the script was rejected in favour of the axis key, which keeps the choice visible in the version file.
 
 ## Gherkin acceptance criteria
 
@@ -110,10 +112,10 @@ Scenario: the Dockerfile is at src/docker/Dockerfile.rocm
 
 Scenario: the Dockerfile content is unchanged by the move
 ```gherkin
-Scenario: the moved Dockerfile is byte-identical to the original
-  Given the Dockerfile.rocm at the previous commit
+Scenario: the moved Dockerfile differs from the moved original only by the HF_UI_VERSION change
+  Given src/docker/Dockerfile.rocm as moved in af52abb
   When it is compared with src/docker/Dockerfile.rocm
-  Then the two files are identical
+  Then the only changed lines are the HF_UI_VERSION ARG and the cmake environment
 ```
 
 ### Dockerfile use
@@ -239,28 +241,20 @@ Scenario: test scripts reference only the new paths
 
 ### UI bundle version
 
-Scenario: a shallow checkout tagged with a build number passes that number
+Scenario: the llama.cpp axis supplies HF_UI_VERSION to the build
 ```gherkin
-Scenario: a shallow checkout with a bNNNN tag on HEAD passes HF_UI_VERSION
-  Given a shallow llama.cpp checkout whose HEAD carries the tag b11146
-  When scripts/build-rocm.sh runs without --dry-run and without --source
-  Then the docker build receives --build-arg HF_UI_VERSION=b11146
+Scenario: a dry run emits HF_UI_VERSION from the llama.cpp version file
+  Given conf/llamacpp-v0.5.0.env sets HF_UI_VERSION=b11146
+  When scripts/build-rocm.sh runs with --dry-run and the four configuration files
+  Then the emitted build arguments include --build-arg HF_UI_VERSION=b11146
 ```
 
-Scenario: a shallow checkout without a build tag passes nothing
+Scenario: a llama.cpp version file without HF_UI_VERSION emits no such argument
 ```gherkin
-Scenario: a shallow checkout with no bNNNN tag passes no HF_UI_VERSION
-  Given a shallow llama.cpp checkout whose HEAD has no bNNNN tag
-  When scripts/build-rocm.sh runs without --dry-run and without --source
-  Then the docker build receives no HF_UI_VERSION build argument
-```
-
-Scenario: a full checkout passes nothing
-```gherkin
-Scenario: a full-history checkout passes no HF_UI_VERSION
-  Given a full-history llama.cpp checkout supplied with --source
-  When scripts/build-rocm.sh runs without --dry-run
-  Then the docker build receives no HF_UI_VERSION build argument
+Scenario: a version file without HF_UI_VERSION emits no HF_UI_VERSION build argument
+  Given a llama.cpp version file that does not set HF_UI_VERSION
+  When scripts/build-rocm.sh runs with --dry-run and that file
+  Then the emitted build arguments include no HF_UI_VERSION argument
 ```
 
 Scenario: the Dockerfile uses the value for the UI step
@@ -269,6 +263,14 @@ Scenario: the cmake step sees HF_UI_VERSION from the build argument
   Given src/docker/Dockerfile.rocm declares ARG HF_UI_VERSION
   When the Dockerfile is parsed
   Then the cmake RUN step has HF_UI_VERSION in its environment
+```
+
+Scenario: an empty HF_UI_VERSION leaves upstream's default in place
+```gherkin
+Scenario: an empty HF_UI_VERSION is not exported to cmake
+  Given the build argument HF_UI_VERSION is empty
+  When the cmake RUN step runs
+  Then HF_UI_VERSION is not set in its environment
 ```
 
 Scenario: the v0.5.0 build completes with the pinned bundle
