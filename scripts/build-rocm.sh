@@ -461,12 +461,12 @@ parse_arguments() {
 
 # Fetch the llama.cpp source at the resolved tag when --source was omitted.
 # A supplied --source tree is used as-is. The default tree lives in
-# llama.cpp/<tag> at the repository root. Runs after the --dry-run early return,
-# so argument resolution never touches the network.
+# .tmp/llama.cpp/<tag> under ROOT_DIR, the repository root. Runs after the
+# --dry-run early return, so argument resolution never touches the network.
 ensure_source_context() {
     local llama_tag cached_dir
     llama_tag="${RESOLVED_VALUE[LLAMA_CPP_VERSION]}"
-    cached_dir="$ROOT_DIR/llama.cpp/$llama_tag"
+    cached_dir="$ROOT_DIR/.tmp/llama.cpp/$llama_tag"
     [ -n "$SOURCE_DIR" ] && return 0
     if [ -d "$cached_dir/.git" ] && [ -f "$cached_dir/$UPSTREAM_DOCKERFILE_PATH" ]; then
         SOURCE_DIR="$cached_dir"
@@ -475,7 +475,7 @@ ensure_source_context() {
     if [ -e "$cached_dir" ]; then
         rm -rf "$cached_dir" || die "could not clear unusable cached source at '$cached_dir' before fetching llama.cpp $llama_tag."
     fi
-    mkdir -p "$ROOT_DIR/llama.cpp" || die "could not create source cache at '$ROOT_DIR/llama.cpp' for llama.cpp $llama_tag."
+    mkdir -p "$ROOT_DIR/.tmp/llama.cpp" || die "could not create source cache at '$ROOT_DIR/.tmp/llama.cpp' for llama.cpp $llama_tag."
     git clone --depth 1 --branch "$llama_tag" \
         "$LLAMA_CPP_REPOSITORY" "$cached_dir" || \
         die "could not fetch llama.cpp $llama_tag from '$LLAMA_CPP_REPOSITORY'. Pass a local checkout via --source instead."
