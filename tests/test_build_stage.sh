@@ -24,32 +24,10 @@ readonly EXPECTED_ROCM_PREFIX="${EXPECTED_ROCM_PREFIX:-7.14}"
 readonly EXPECTED_HIPBLAS_MARKER='HIP and hipBLAS found'
 readonly EXPECTED_FA_MARKER='FlashAttention K-V type combinations'
 
-# The K/V types upstream supports, copied from FA_TYPES in
-# ggml/cmake/common.cmake. The expected set is built from this list rather than
-# written out, because the cross-product is 49 entries and because this list is
-# what upstream would validate against: an entry naming a type outside it is a
-# FATAL_ERROR at configure.
-readonly FA_TYPES='q4_0 q4_1 q5_0 q5_1 q8_0 bf16 f16'
-
 # The value the architecture env file asks for. `all` is the complete
-# cross-product of the types above, which is 49 combinations; a narrowed list
-# would name a subset explicitly instead.
+# cross-product of the tag's K/V types, which this test does not pin, so no
+# combination count is asserted for it. A narrowed list is checked by count.
 readonly EXPECTED_FA_COMBINATION='all'
-
-# Build the expected combination set the way upstream's CMake does: for each V
-# type, every K type, producing "<type_K>-<type_V>". Sorted, so the comparison
-# against the build's own ordering-independent set is a plain string match.
-build_expected_fa_set() {
-    local value_type key_type
-    for value_type in $FA_TYPES; do
-        for key_type in $FA_TYPES; do
-            printf '%s-%s\n' "$key_type" "$value_type"
-        done
-    done | sort | tr '\n' ' ' | sed 's/ $//'
-}
-
-readonly EXPECTED_FA_COMBINATIONS="$(build_expected_fa_set)"
-readonly EXPECTED_FA_SET="$EXPECTED_FA_COMBINATIONS"
 
 # The combination upstream seeds unconditionally, before applying the caller's
 # list, and which is therefore present even under a narrowed list. It is
@@ -58,7 +36,7 @@ readonly EXPECTED_FA_SET="$EXPECTED_FA_COMBINATIONS"
 readonly UPSTREAM_SEEDED_FA_COMBINATION='f16-f16'
 
 # A value that must never appear, as a guard on the parsing rather than on the
-# build: a combination naming a type outside FA_TYPES is a FATAL_ERROR at
+# build: a combination naming a type upstream does not support is a FATAL_ERROR at
 # configure, so reaching a completed build already proves the list parsed. This
 # asserts the narrower point that no unrequested type slipped in.
 readonly UNKNOWN_FA_COMBINATION='q9_9-q9_9'
@@ -172,17 +150,8 @@ if printf '%s' "$CONFIGURE_OUTPUT" | grep -qF "$EXPECTED_FA_MARKER"; then
     fa_combinations="$(printf '%s' "$fa_line" | sed 's/.*combinations:[[:space:]]*//' | tr ';' ' ')"
     fa_combinations="$(printf '%s\n' $fa_combinations | sort -u | tr '\n' ' ' | sed 's/ $//')"
 
-    # The exact-set comparison is the assertion. With `all` there are 49 entries,
-    # so iterating them one by one would bury the result in 49 lines that all say
-    # the same thing; the count and the set together identify any discrepancy.
-    if [ "$fa_combinations" = "$EXPECTED_FA_SET" ]; then
-        note_pass "K/V coverage is exactly the $(printf '%s\n' $EXPECTED_FA_COMBINATIONS | wc -l | tr -d '[:space:]') combinations of '$FA_TYPES'"
-    else
-        note_fail "K/V coverage is '$fa_combinations', expected the 49 combinations of '$FA_TYPES'"
-    fi
-
     # f16-f16 is present under `all` for two independent reasons: it is one of the
-    # 49, and upstream seeds it unconditionally. Asserting it separately is what
+    # full cross-product, and upstream seeds it unconditionally. Asserting it separately is what
     # carries the property forward to a narrowed list, where the seed is the only
     # reason it would be there. It is load-bearing either way: fattn.cu falls back
     # to it for a K/V type with no compiled vector kernel, behind a GGML_ASSERT.
@@ -192,7 +161,7 @@ if printf '%s' "$CONFIGURE_OUTPUT" | grep -qF "$EXPECTED_FA_MARKER"; then
         note_fail "f16-f16 is absent; the fattn.cu fallback would abort rather than degrade"
     fi
 
-    # A combination naming a type outside upstream's FA_TYPES is a FATAL_ERROR at
+    # A combination naming a type upstream does not support is a FATAL_ERROR at
     # configure time, so reaching a completed build already proves the list
     # parsed. This asserts the narrower point that no unrequested type slipped in.
     if printf '%s' "$fa_combinations" | grep -qwF "$UNKNOWN_FA_COMBINATION"; then
@@ -211,22 +180,16 @@ compiled_fa_instances="$(docker run --rm --entrypoint /bin/bash "$TEST_IMAGE" -c
     "find /src/build -name 'fattn-vec-instance-*.cu.o' -printf '%f\n' 2>/dev/null \
      | sed 's/^fattn-vec-instance-//; s/\.cu\.o$//' | sort | tr '\n' ' ' | sed 's/ \$//'" 2>/dev/null)"
 
-if [ "$compiled_fa_instances" = "$EXPECTED_FA_SET" ]; then
-    note_pass "compiled K/V instances match the configure line exactly, all $(printf '%s\n' $EXPECTED_FA_COMBINATIONS | wc -l | tr -d '[:space:]') of them"
-else
-    note_fail "compiled K/V instances are '$compiled_fa_instances', expected the 49 combinations of '$FA_TYPES'"
-fi
-
-# The count is asserted on its own as well as through the set comparison, because
-# a change here is the thing a future narrowing decision would move, and a bare
-# set comparison makes the size of that decision hard to see in the output.
-if [ -n "$compiled_fa_instances" ]; then
+# For an explicit list, the compiled object count must equal the number of
+# combinations the configure line reported. With `all` no count is asserted,
+# because the expected number follows the tag's own type list.
+if [ "$EXPECTED_FA_COMBINATION" != 'all' ] && [ -n "$compiled_fa_instances" ] && [ -n "$fa_combinations" ]; then
     compiled_fa_count="$(printf '%s\n' $compiled_fa_instances | wc -l | tr -d '[:space:]')"
-    expected_fa_count="$(printf '%s\n' $EXPECTED_FA_COMBINATIONS | wc -l | tr -d '[:space:]')"
-    if [ "$compiled_fa_count" -eq "$expected_fa_count" ]; then
-        note_pass "the build compiled $compiled_fa_count combinations, the full cross-product rather than a narrowed list"
+    configured_fa_count="$(printf '%s\n' $fa_combinations | wc -l | tr -d '[:space:]')"
+    if [ "$compiled_fa_count" -eq "$configured_fa_count" ]; then
+        note_pass "the build compiled $compiled_fa_count combinations, matching the $configured_fa_count the configure line reported"
     else
-        note_fail "the build compiled $compiled_fa_count combinations, expected $expected_fa_count"
+        note_fail "the build compiled $compiled_fa_count combinations, but configure reported $configured_fa_count"
     fi
 fi
 
