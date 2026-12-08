@@ -21,7 +21,7 @@
 
 ## Constraints
 
-- The 140 passing checks in `tests/test_build_args.sh` must keep passing. The `is_dev` tag expectations were fixed in #42.
+- Every check in `tests/test_build_args.sh` must pass. The `is_dev` tag expectations were fixed in #42 (commit `fc3fc86`, PR #43).
 - The build context stays the llama.cpp source tree. The Dockerfile is passed by absolute path, as it is today.
 - Git-tracked files move with `git mv`. The `llama.cpp/` folder is untracked and gitignored, so it is removed with a plain delete.
 
@@ -62,7 +62,7 @@ Update these to the new paths:
 - `Dockerfile.rocm` comments at lines 12 and 78: mention `build-rocm.sh`. Update the name only if the path changes.
 - `README.md` lines 22–24.
 - `docs/local-build-guide.md` lines 10, 20, 28. Line 10 currently says `llama.cpp/<tag>/`. It becomes `.tmp/llama.cpp/<tag>/`, matching line 109.
-- `CONTRIBUTING.md` line 27 names `build-rocm.sh`.
+- `CONTRIBUTING.md` names `build-rocm.sh` in its Versioning section.
 
 ### Local cleanup
 
@@ -70,7 +70,7 @@ The local `llama.cpp/` folder (665 MB, holding `v0.5.0`, `v0.8.0`, `v1.1.0`) is 
 
 ### Image version
 
-The move alone does not change the Dockerfile's contents. The UI fix below does change it, so `release_version` would iterate under the rule in `CONTRIBUTING.md` line 27, except that `is_dev: true` exempts a dev build. `release_version` therefore stays `1.2.0`. This is the partner's call and is recorded in `CONTRIBUTING.md`.
+The move alone does not change the Dockerfile's contents. The UI fix below does change it, so `release_version` would iterate under the Versioning rule in `CONTRIBUTING.md`, except that `is_dev: true` exempts a dev build. `release_version` therefore stays `1.2.0`. This is the partner's call and is recorded in `CONTRIBUTING.md`.
 
 ### UI bundle version
 
@@ -80,9 +80,9 @@ The fix is a llama.cpp axis key rather than logic in the script:
 
 - `conf/llamacpp-v0.5.0.env` sets `HF_UI_VERSION=b11146`, the `bNNNN` build tag on that release's commit. The key is owned by the llama.cpp axis (`KEY_AXIS`), so it reaches the build as a `--build-arg`.
 - `Dockerfile.rocm` declares `ARG HF_UI_VERSION` and passes it to the `cmake` step as an environment variable. An empty value is not exported, so upstream's default applies.
-- `tests/test_build_stage.sh` passes the same value to its own `docker build`.
+- `tests/test_build_stage.sh` and `tests/test_runtime_stage.sh` pass the same value to their own `docker build`.
 
-Every new llama.cpp version that predates the shallow-clone logic needs this key. That requirement is recorded in #31's scope.
+Every llama.cpp version file pins this key to a `bNNNN` tag, and `tests/test_build_args.sh` enforces it. The same requirement is recorded in #31's scope.
 
 Why the pin lives in the version file: the value is a property of the llama.cpp release, not of the build machine, so it belongs beside `LLAMA_CPP_VERSION` where a reader changing the release will see it. Why the layout baseline moved: the Dockerfile now changes on purpose, so the move check compares against the moved commit `af52abb` and allows only the `HF_UI_VERSION` lines.
 
@@ -291,7 +291,7 @@ Scenario: the existing argument tests still pass
 Scenario: tests/test_build_args.sh reports the same passing count
   Given the branch after the change
   When tests/test_build_args.sh runs
-  Then 140 checks pass
+  Then every check passes
   And no check fails
 ```
 

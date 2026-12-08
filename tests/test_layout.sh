@@ -5,10 +5,8 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$(cd "$HERE/.." && pwd)"
-# Commit that holds the Dockerfile at the repository root, before the move.
-ORIGINAL_COMMIT=29baba8
 # The commit that moved the Dockerfile without changing its content. Later edits
-# to the Dockerfile are checked against this baseline, not against ORIGINAL_COMMIT.
+# to the Dockerfile are checked against this baseline.
 MOVED_COMMIT=af52abb
 # Scratch trees for the script runs, kept under the gitignored .tmp/.
 LAYOUT_TREES="$SRC/.tmp/layout-tests"
@@ -27,10 +25,15 @@ if [ ! -e "$SRC/Dockerfile.rocm" ]; then note_pass "Dockerfile.rocm is absent fr
 else note_fail "Dockerfile.rocm still exists at the root"; fi
 
 echo
-echo "== the moved Dockerfile is byte-identical to the original =="
+echo "== the moved Dockerfile differs from the moved original only by the HF_UI_VERSION change =="
 MOVED_DIFF="$(diff <(git -C "$SRC" show "$MOVED_COMMIT:src/docker/Dockerfile.rocm") "$SRC/src/docker/Dockerfile.rocm" | grep '^[<>]')"
-if [ "$(printf '%s\n' "$MOVED_DIFF" | grep -c '^[<>]')" -eq 3 ] && [ -z "$(printf '%s\n' "$MOVED_DIFF" | grep '^>' | grep -v 'HF_UI_VERSION')" ]; then
-    note_pass "content differs from $MOVED_COMMIT:src/docker/Dockerfile.rocm only by the HF_UI_VERSION ARG and cmake environment"
+REMOVED_LINES="$(printf '%s\n' "$MOVED_DIFF" | grep '^<')"
+ADDED_LINES="$(printf '%s\n' "$MOVED_DIFF" | grep '^>')"
+if [ "$(printf '%s\n' "$REMOVED_LINES" | grep -c '^<')" -eq 1 ] \
+    && [ "$(printf '%s\n' "$REMOVED_LINES" | grep -c 'RUN HIPCXX=')" -eq 1 ] \
+    && [ "$(printf '%s\n' "$ADDED_LINES" | grep -c '^>')" -eq 2 ] \
+    && [ -z "$(printf '%s\n' "$ADDED_LINES" | grep -v 'HF_UI_VERSION')" ]; then
+    note_pass "one RUN line and two HF_UI_VERSION lines differ from $MOVED_COMMIT"
 else
     note_fail "content differs from $MOVED_COMMIT:src/docker/Dockerfile.rocm beyond the HF_UI_VERSION change"
 fi

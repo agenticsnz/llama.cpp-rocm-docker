@@ -859,7 +859,9 @@ echo
 echo "== a llama.cpp version file without HF_UI_VERSION emits no HF_UI_VERSION argument =="
 TREE="$(copy_tree no-hf-ui-version)"
 sed -i '/^HF_UI_VERSION=/d' "$TREE/conf/llamacpp-v0.5.0.env"
-run_copy "$TREE" "$SCRATCH/h1" "$SCRATCH/he1" >/dev/null
+rc="$(run_copy "$TREE" "$SCRATCH/h1" "$SCRATCH/he1")"
+if [ "$rc" = "0" ]; then note_pass "dry run exits 0 without the key"; else note_fail "dry run exit was $rc without the key, want 0"; fi
+expect_line "$SCRATCH/h1" "--build-arg LLAMA_ARG_PORT=$EXPECTED_LLAMA_ARG_PORT"
 if grep -q 'HF_UI_VERSION' "$SCRATCH/h1"; then note_fail "HF_UI_VERSION is emitted without the key"; else note_pass "no HF_UI_VERSION argument without the key"; fi
 
 echo

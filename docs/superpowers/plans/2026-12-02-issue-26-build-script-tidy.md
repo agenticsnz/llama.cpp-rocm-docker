@@ -16,7 +16,7 @@
 - `--source` behaviour, argument handling, axis ownership rules, dry-run output and tag composition are unchanged.
 - Git-tracked files move with `git mv`. The local `llama.cpp/` folder is untracked and is removed with `rm -rf`.
 - Test scratch files go under `.tmp/`, never `/tmp`.
-- The 140 checks in `tests/test_build_args.sh` must keep passing after every task.
+- Every check in `tests/test_build_args.sh` must pass after every task.
 - Test names mirror the spec's Gherkin scenario titles.
 
 ## Review Focus
@@ -70,7 +70,7 @@ Change each `Dockerfile.rocm` path in the test files listed above to `src/docker
 - [ ] **Step 5: Run the tests to verify they pass**
 
 Run: `bash tests/test_layout.sh && bash tests/test_build_args.sh | tail -1`
-Expected: layout test reports 0 failures; `tests/test_build_args.sh` reports `140 passed, 0 failed`.
+Expected: layout test reports 0 failures; `tests/test_build_args.sh` reports `0 failed`.
 
 - [ ] **Step 6: Commit**
 
@@ -131,7 +131,7 @@ In `tests/test_build_args.sh`, change `SCRIPT` at line 9 to `$SRC/scripts/build-
 - [ ] **Step 5: Run the tests to verify they pass**
 
 Run: `bash tests/test_layout.sh && bash tests/test_build_args.sh | tail -1`
-Expected: layout test reports 0 failures; `tests/test_build_args.sh` reports `140 passed, 0 failed`.
+Expected: layout test reports 0 failures; `tests/test_build_args.sh` reports `0 failed`.
 
 - [ ] **Step 6: Commit**
 
@@ -179,7 +179,7 @@ In `ensure_source_context`, set `cached_dir="$ROOT_DIR/.tmp/llama.cpp/$llama_tag
 - [ ] **Step 4: Run the tests to verify they pass**
 
 Run: `bash tests/test_source_cache.sh && bash tests/test_build_args.sh | tail -1`
-Expected: cache tests report 0 failures; `tests/test_build_args.sh` reports `140 passed, 0 failed`.
+Expected: cache tests report 0 failures; `tests/test_build_args.sh` reports `0 failed`.
 
 - [ ] **Step 5: Commit**
 
@@ -235,7 +235,7 @@ This directory is untracked and gitignored, so no `git rm` is needed. Its conten
 - [ ] **Step 5: Run the full suite to verify it passes**
 
 Run: `bash tests/test_layout.sh && bash tests/test_source_cache.sh && bash tests/test_build_args.sh | tail -1 && bash tests/test_docs.sh | tail -1 && bash tests/test_contributing.sh | tail -1`
-Expected: each reports 0 failures; `tests/test_build_args.sh` reports `140 passed, 0 failed`.
+Expected: each reports 0 failures; `tests/test_build_args.sh` reports `0 failed`.
 
 - [ ] **Step 6: Commit**
 
@@ -290,7 +290,8 @@ Expected: the build stage reports 13 passed, 0 failed. The runtime stage builds;
 - [ ] **Step 6: Commit**
 
 ```bash
-git add conf scripts src tests
+git add conf/llamacpp-v0.5.0.env scripts/build-rocm.sh src/docker/Dockerfile.rocm \
+    tests/test_build_args.sh tests/test_layout.sh tests/test_build_stage.sh tests/test_runtime_stage.sh
 git commit -m "Pin the llama.cpp v0.5.0 UI bundle through the version file
 
 Refs #26"
