@@ -17,7 +17,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$(cd "$HERE/.." && pwd)"
-DOCKERFILE="$SRC/Dockerfile.rocm"
+DOCKERFILE="$SRC/src/docker/Dockerfile.rocm"
 
 PASS=0
 FAIL=0

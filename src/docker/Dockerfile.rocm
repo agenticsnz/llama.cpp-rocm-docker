@@ -95,6 +95,7 @@ ARG GPU_TARGET
 ARG CMAKE_BUILD_TYPE
 ARG GGML_CUDA_FA_QUANTS
 ARG CMAKE_EXTRA_ARGS
+ARG HF_UI_VERSION
 ARG CMAKE_BUILD_VERBOSE
 ARG PYTHON_VERSION
 ARG AMD_SMI_PACKAGE
@@ -140,7 +141,7 @@ COPY . .
 # rebuild prints nothing to the build log, so a check that reads the log would
 # report on Docker's cache state rather than on the build. The file travels with
 # the layer, so the same assertions hold on a cold and on a cached build.
-RUN HIPCXX="$(hipconfig -l)/clang" HIP_PATH="$(hipconfig -R)" \
+RUN env ${HF_UI_VERSION:+HF_UI_VERSION=${HF_UI_VERSION}} HIPCXX="$(hipconfig -l)/clang" HIP_PATH="$(hipconfig -R)" \
     cmake -S . -B build \
         -DGGML_HIP=ON \
         -DAMDGPU_TARGETS="${GPU_TARGET}" \

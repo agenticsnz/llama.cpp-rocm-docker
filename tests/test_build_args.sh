@@ -6,7 +6,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$(cd "$HERE/.." && pwd)"
-SCRIPT="$SRC/build-rocm.sh"
+SCRIPT="$SRC/scripts/build-rocm.sh"
 # Directory holding the four axis env files the build script reads.
 CONF="$SRC/conf"
 SCRATCH="$(mktemp -d)"
@@ -39,6 +39,8 @@ EXPECTED_REGISTRY="$(conf_key build-config.env REGISTRY)"
 EXPECTED_LLAMA_CPP_VERSION="$(conf_key llamacpp-v0.5.0.env LLAMA_CPP_VERSION)"
 # Port the version file declares for the image's server and healthcheck.
 EXPECTED_LLAMA_ARG_PORT="$(conf_key llamacpp-v0.5.0.env LLAMA_ARG_PORT)"
+# Build number tag the version file pins the web UI bundle to, for a shallow clone.
+EXPECTED_HF_UI_VERSION="$(conf_key llamacpp-v0.5.0.env HF_UI_VERSION)"
 EXPECTED_IMAGE_VERSION="$(sed -n 's/^release_version: "\(.*\)"/\1/p' "$SRC/build-conf/project-release.yaml")"
 # A dev build appends -dev to the image version and publishes no latest tag.
 EXPECTED_IS_DEV="$(sed -n 's/^is_dev: *\(.*\)$/\1/p' "$SRC/build-conf/project-release.yaml")"
@@ -88,6 +90,7 @@ expect_line "$SCRATCH/o1" "--build-arg GGML_NATIVE=$EXPECTED_GGML_NATIVE"
 expect_line "$SCRATCH/o1" "--build-arg GGML_CUDA_FA_QUANTS=$EXPECTED_FA_QUANTS"
 expect_line "$SCRATCH/o1" "--build-arg LLAMA_CPP_VERSION=$EXPECTED_LLAMA_CPP_VERSION"
 expect_line "$SCRATCH/o1" "--build-arg LLAMA_ARG_PORT=$EXPECTED_LLAMA_ARG_PORT"
+expect_line "$SCRATCH/o1" "--build-arg HF_UI_VERSION=$EXPECTED_HF_UI_VERSION"
 expect_line "$SCRATCH/o1" \
     "--tag $EXPECTED_IMAGE_REF:$EXPECTED_IMAGE_VERSION$EXPECTED_TAG_SUFFIX"
 if [ -z "$EXPECTED_TAG_SUFFIX" ]; then
@@ -593,12 +596,14 @@ copy_tree() {  # copy_tree <name>: copies the build tree into .tmp and prints it
     local tree="$MANIFEST_TREES/$1"
     rm -rf "$tree"
     mkdir -p "$tree"
-    cp -r "$SRC/build-rocm.sh" "$SRC/Dockerfile.rocm" "$SRC/scripts" "$SRC/build-conf" "$SRC/conf" "$tree/"
+    cp -r "$SRC/scripts" "$SRC/build-conf" "$SRC/conf" "$tree/"
+    mkdir -p "$tree/src/docker"
+    cp "$SRC/src/docker/Dockerfile.rocm" "$tree/src/docker/"
     printf '%s\n' "$tree"
 }
 run_copy() {  # run_copy <tree> <out> <err>: dry run of a copied tree's script, prints exit status
     local tree="$1"
-    "$tree/build-rocm.sh" --arch-env "$tree/conf/amd-gfx1200.env" --rocm-env "$tree/conf/amd-7.14.1.env" \
+    "$tree/scripts/build-rocm.sh" --arch-env "$tree/conf/amd-gfx1200.env" --rocm-env "$tree/conf/amd-7.14.1.env" \
         --config-env "$tree/conf/build-config.env" --llamacpp-env "$tree/conf/llamacpp-v0.5.0.env" \
         --source "$SRC" --dry-run >"$2" 2>"$3"
     echo $?
@@ -822,7 +827,7 @@ echo "== the push path omits the latest tag for a dev build =="
 TREE="$(copy_tree push-dev)"
 set_is_dev "$TREE" true
 STUB_LOG="$SCRATCH/argv-pd.log" PATH="$SCRATCH/stubbin:$PATH" \
-    "$TREE/build-rocm.sh" --arch-env "$TREE/conf/amd-gfx1200.env" --rocm-env "$TREE/conf/amd-7.14.1.env" \
+    "$TREE/scripts/build-rocm.sh" --arch-env "$TREE/conf/amd-gfx1200.env" --rocm-env "$TREE/conf/amd-7.14.1.env" \
     --config-env "$TREE/conf/build-config.env" --llamacpp-env "$TREE/conf/llamacpp-v0.5.0.env" --source "$SCRATCH/fakesrc" \
     >"$SCRATCH/pd1" 2>&1
 rc=$?
@@ -839,7 +844,7 @@ echo "== the push path includes the latest tag for a non-dev build =="
 TREE="$(copy_tree push-nondev)"
 set_is_dev "$TREE" false
 STUB_LOG="$SCRATCH/argv-pn.log" PATH="$SCRATCH/stubbin:$PATH" \
-    "$TREE/build-rocm.sh" --arch-env "$TREE/conf/amd-gfx1200.env" --rocm-env "$TREE/conf/amd-7.14.1.env" \
+    "$TREE/scripts/build-rocm.sh" --arch-env "$TREE/conf/amd-gfx1200.env" --rocm-env "$TREE/conf/amd-7.14.1.env" \
     --config-env "$TREE/conf/build-config.env" --llamacpp-env "$TREE/conf/llamacpp-v0.5.0.env" --source "$SCRATCH/fakesrc" \
     >"$SCRATCH/pn1" 2>&1
 rc=$?
@@ -849,6 +854,26 @@ if grep -q -- ':latest>$' "$SCRATCH/argv-pn.log"; then
 else
     note_fail "non-dev build hands docker no latest tag"
 fi
+
+echo
+echo "== a llama.cpp version file without HF_UI_VERSION emits no HF_UI_VERSION argument =="
+TREE="$(copy_tree no-hf-ui-version)"
+sed -i '/^HF_UI_VERSION=/d' "$TREE/conf/llamacpp-v0.5.0.env"
+rc="$(run_copy "$TREE" "$SCRATCH/h1" "$SCRATCH/he1")"
+if [ "$rc" = "0" ]; then note_pass "dry run exits 0 without the key"; else note_fail "dry run exit was $rc without the key, want 0"; fi
+expect_line "$SCRATCH/h1" "--build-arg LLAMA_ARG_PORT=$EXPECTED_LLAMA_ARG_PORT"
+if grep -q 'HF_UI_VERSION' "$SCRATCH/h1"; then note_fail "HF_UI_VERSION is emitted without the key"; else note_pass "no HF_UI_VERSION argument without the key"; fi
+
+echo
+echo "== every llama.cpp version file pins HF_UI_VERSION to a bNNNN build tag =="
+for version_file in "$CONF"/llamacpp-*.env; do
+    version_name="$(basename "$version_file")"
+    if grep -qE '^HF_UI_VERSION=b[0-9]+$' "$version_file"; then
+        note_pass "$version_name pins HF_UI_VERSION"
+    else
+        note_fail "$version_name does not pin HF_UI_VERSION to a bNNNN tag"
+    fi
+done
 
 echo
 printf '=== %d passed, %d failed ===\n' "$PASS" "$FAIL"
