@@ -87,10 +87,10 @@ Scenario: The written file carries the header comments of the version files
 ### The file records its creation date
 
 ```gherkin
-Scenario: The written file records the creation date
-  Given the script runs on 2026-12-09 in UTC
+Scenario: The written file records the UTC date of the run
+  Given the system clock reads the UTC date D
   When scripts/write-llamacpp-version-conf.sh v1.2.0 52 runs
-  Then conf/llamacpp-v1.2.0.env contains the line # Created: 2026-12-09
+  Then conf/llamacpp-v1.2.0.env contains the line # Created: D
 ```
 
 ### The file records the backing issue
@@ -220,9 +220,9 @@ Scenario: A missing header comment line is appended after the existing lines
 ```gherkin
 Scenario: An existing creation date line is kept and not updated
   Given conf/llamacpp-v1.1.1.env contains the line # Created: 2026-11-01
-  When the script runs on 2026-12-09 for v1.1.1 with issue number 52
+  When the script runs for v1.1.1 with issue number 52 on a UTC date D that differs from 2026-11-01
   Then conf/llamacpp-v1.1.1.env still contains the line # Created: 2026-11-01
-  And conf/llamacpp-v1.1.1.env does not contain the line # Created: 2026-12-09
+  And conf/llamacpp-v1.1.1.env does not contain the line # Created: D
 ```
 
 ### A conflicting key value stops the script
@@ -404,7 +404,7 @@ The highest-number rule for multiple `bNNNN` tags was chosen by the user.
 ## Decisions
 
 - **My call:** the issue number is a second positional argument, supplied by #31's flow.
-- **My call:** the creation date is the UTC date of the run, written as `YYYY-MM-DD` in a line `# Created: <date>`.
+- **My call:** the creation date is read from the clock when the script runs (`date -u +%F`), written as `YYYY-MM-DD` in a line `# Created: <date>`. Tests set the date by stubbing `date`, so no scenario hard-codes it.
 - **My call:** the backing issue is written as a line `# Backing issue: #<number>`.
 - **My call:** the header and per-key comments come from a template in the script, with the tag, commit and `bNNNN` tag filled in.
 - **My call:** when the version file exists, the script appends each missing line after the existing lines, in template order, and never rewrites an existing line.
