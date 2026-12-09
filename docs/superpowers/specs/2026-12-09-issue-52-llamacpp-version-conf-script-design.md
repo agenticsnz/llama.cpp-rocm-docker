@@ -1,0 +1,217 @@
+# llama.cpp Version Conf Script — Design
+
+Date: 2026-12-09
+
+## Intent
+
+Issue #52, part of #31. When an add-support issue for a new llama.cpp release is accepted, #31's flow writes `conf/llamacpp-<version>.env` on the branch it creates. Today that file is typed by hand. `HF_UI_VERSION=b12977` in `conf/llamacpp-v1.1.1.env` was looked up manually from the release commit. The script replaces that lookup. It also makes the flow stop with a message when it cannot find a correct value, instead of writing an empty or wrong UI pin.
+
+## Goals
+
+### The script writes the three keys
+
+`scripts/write-llamacpp-version-conf.sh <release-tag>` writes `conf/llamacpp-<release-tag>.env` containing exactly `LLAMA_CPP_VERSION`, `LLAMA_ARG_PORT` and `HF_UI_VERSION`. `LLAMA_CPP_VERSION` is the input tag. `LLAMA_ARG_PORT` is carried over from the previous version file. `HF_UI_VERSION` is derived from the release's git metadata.
+
+```gherkin
+Scenario: The script writes exactly the three version keys
+  Given the release tag v1.1.1 resolves to commit 1579b025 which carries tag b12977
+  And conf/llamacpp-v0.5.0.env sets LLAMA_ARG_PORT=8080
+  When scripts/write-llamacpp-version-conf.sh v1.1.1 runs
+  Then conf/llamacpp-v1.1.1.env contains exactly the lines LLAMA_CPP_VERSION=v1.1.1, LLAMA_ARG_PORT=8080 and HF_UI_VERSION=b12977
+```
+
+### The derived tag is the bNNNN tag on the release commit
+
+The script resolves the release tag to a commit with `git ls-remote --tags <repo> refs/tags/<tag>^{}`, then lists the `bNNNN` tags with `git ls-remote --tags <repo>` and keeps those whose SHA matches. No clone is made.
+
+```gherkin
+Scenario: A single bNNNN tag on the release commit is derived
+  Given the release tag v1.1.1 resolves to commit 1579b025
+  And commit 1579b025 is the only commit carrying a bNNNN tag, which is b12977
+  When the script derives HF_UI_VERSION
+  Then HF_UI_VERSION is b12977
+```
+
+### The highest bNNNN wins when a commit carries several
+
+Build numbers are compared as integers, so `b12977` beats `b9999`. This is the decision recorded for the issue's open question.
+
+```gherkin
+Scenario: The highest numbered bNNNN tag wins
+  Given the release commit carries tags b12977 and b12980
+  When the script derives HF_UI_VERSION
+  Then HF_UI_VERSION is b12980
+```
+
+```gherkin
+Scenario: Build numbers compare as integers, not as text
+  Given the release commit carries tags b9999 and b12977
+  When the script derives HF_UI_VERSION
+  Then HF_UI_VERSION is b12977
+```
+
+### The port is carried over from the previous version file
+
+The previous version file is the `conf/llamacpp-v*.env` file with the highest version below the release tag, ordered with `sort -V`. Its `LLAMA_ARG_PORT` is copied unchanged.
+
+```gherkin
+Scenario: LLAMA_ARG_PORT is copied from the nearest lower version file
+  Given conf/llamacpp-v0.5.0.env sets LLAMA_ARG_PORT=8080
+  And conf/llamacpp-v1.1.1.env sets LLAMA_ARG_PORT=9000
+  When the script writes conf/llamacpp-v1.2.0.env
+  Then conf/llamacpp-v1.2.0.env sets LLAMA_ARG_PORT=9000
+```
+
+```gherkin
+Scenario: A release with no lower version file stops before writing
+  Given no conf/llamacpp-v*.env file has a version below v0.1.0
+  When the script runs for v0.1.0
+  Then it exits non-zero
+  And stderr names the missing previous version file
+  And conf/llamacpp-v0.1.0.env is not created
+```
+
+## Goals for failure handling
+
+### A release tag that does not exist stops the script
+
+```gherkin
+Scenario: An unknown release tag stops the script
+  Given the repository has no tag v9.9.9
+  When the script runs for v9.9.9
+  Then it exits non-zero
+  And stderr names the tag v9.9.9
+  And no conf/llamacpp-v9.9.9.env file is created
+```
+
+### A failed network lookup stops the script
+
+```gherkin
+Scenario: A failed git ls-remote stops the script without writing
+  Given git ls-remote cannot reach the repository
+  When the script runs for v1.1.1
+  Then it exits non-zero
+  And stderr reports the lookup failure
+  And no conf/llamacpp-v1.1.1.env file is created
+```
+
+### A commit with no bNNNN tag stops the script
+
+The issue requires this to stop rather than write an empty value.
+
+```gherkin
+Scenario: A release commit without a bNNNN tag stops the script
+  Given the release tag v1.1.1 resolves to a commit with no bNNNN tag
+  When the script runs for v1.1.1
+  Then it exits non-zero
+  And stderr names the release tag v1.1.1
+  And no conf/llamacpp-v1.1.1.env file is created
+```
+
+### An unresolved Hugging Face bundle stops the script
+
+```gherkin
+Scenario: A bundle that does not return HTTP 302 stops the script
+  Given HF_UI_VERSION derives to b12977
+  And the dist.tar.gz.sha256 URL for b12977 returns HTTP 404
+  When the script runs for v1.1.1
+  Then it exits non-zero
+  And stderr names the tag b12977
+  And no conf/llamacpp-v1.1.1.env file is created
+```
+
+```gherkin
+Scenario: A bundle that returns HTTP 302 passes the check
+  Given HF_UI_VERSION derives to b12977
+  And the dist.tar.gz.sha256 URL for b12977 returns HTTP 302
+  When the script runs for v1.1.1
+  Then it exits zero
+  And conf/llamacpp-v1.1.1.env is written
+```
+
+### An existing version file is never overwritten
+
+```gherkin
+Scenario: An existing version file is left unchanged
+  Given conf/llamacpp-v1.1.1.env already exists with HF_UI_VERSION=b12977
+  When the script runs for v1.1.1
+  Then it exits non-zero
+  And stderr says the file already exists
+  And conf/llamacpp-v1.1.1.env is unchanged
+```
+
+## Goals for the written file
+
+### The written HF_UI_VERSION matches the bNNNN format
+
+`tests/test_build_args.sh` already requires `^HF_UI_VERSION=b[0-9]+$` in every version file. The script's output must pass that format.
+
+```gherkin
+Scenario: The written file passes the bNNNN format check
+  Given the script has written conf/llamacpp-v1.1.1.env
+  When the HF_UI_VERSION line is matched against ^HF_UI_VERSION=b[0-9]+$
+  Then the line matches
+```
+
+### Hand-written v1.1.1 is reproduced
+
+`conf/llamacpp-v1.1.1.env` was written by hand and is untracked. Its three values are the expected output for v1.1.1 and serve as a check on the script.
+
+```gherkin
+Scenario: The script reproduces the hand-checked v1.1.1 values
+  Given the fixture repository resolves v1.1.1 to commit 1579b025 carrying b12977
+  And the previous version file is conf/llamacpp-v0.5.0.env
+  When the script runs for v1.1.1 in a copy of the tree
+  Then the written file's three values equal those in conf/llamacpp-v1.1.1.env
+```
+
+## Flow
+
+```mermaid
+graph TB
+    A[Release tag from add-support form] --> B[ls-remote: tag to commit SHA]
+    B -->|tag missing| X1[Stop: report tag]
+    B --> C[ls-remote: list bNNNN tags]
+    C --> D[Keep tags on the same SHA]
+    D -->|none| X2[Stop: no bNNNN tag]
+    D --> E[Choose highest numeric bNNNN]
+    E --> F[Check HF bundle returns 302]
+    F -->|not 302| X3[Stop: bundle unresolved]
+    F --> G[Carry LLAMA_ARG_PORT from nearest lower file]
+    G --> H[Write conf/llamacpp-tag.env]
+```
+
+## Approaches
+
+1. **Bash script in `scripts/` (chosen).** The repo's build and release tooling is bash (`scripts/build-rocm.sh`, `scripts/release_manifest_tool.sh`), and the tests in `tests/` are bash. The script needs only `git`, `curl` and `sort`.
+2. **Python script.** Would parse tags more safely, but no Python tooling exists in `scripts/`, and it would add a runtime dependency to the flow for little gain.
+
+The highest-number rule for multiple `bNNNN` tags was chosen by the user.
+
+## Constraints
+
+- No clone. Lookups use `git ls-remote` only.
+- The upstream repository is `https://github.com/ggml-org/llama.cpp.git`. The script reads it from one variable, so tests can point it at a fixture.
+- The HF bundle check needs network access and is a live check. Tests stub `curl`.
+- The bundle URL form `https://huggingface.co/buckets/ggml-org/llama-ui/resolve/<tag>/dist.tar.gz.sha256` is taken from a build log line. It is not in this repo's sources, so the builder must confirm it against upstream before relying on it.
+- The script writes one file. It does not commit; #31's flow commits.
+
+## Non-goals
+
+- Deriving `LLAMA_CPP_VERSION` or `LLAMA_ARG_PORT` from upstream. The port is carried over, not discovered (issue #52 scope).
+- Changing `Dockerfile.rocm`, `build-rocm.sh`, or the workflow. Wiring the script into #31's flow belongs to #31.
+- Writing the header comments the hand-made files carry. The script's output is the three keys only.
+
+## Decisions
+
+- **My call:** the output is exactly three key lines with no comments, so the file matches the issue's list.
+- **My call:** the previous file is the highest `conf/llamacpp-v*.env` version below the new tag. The script stops if none exists.
+- **My call:** the script refuses to overwrite an existing version file.
+- **My call:** the script writes nothing on any failure, so a failed run leaves the tree unchanged.
+- **User decision:** multiple `bNNNN` tags on one commit resolve to the highest number.
+
+## What's left to the builder
+
+- Exact test assertions, their wording, and the fixture layout.
+- How `git ls-remote` and `curl` are stubbed in tests.
+- The exit codes and message wording.
