@@ -76,9 +76,23 @@ Scenario: create-issue-branch.sh without a base branch is a usage error
 ```
 
 ```gherkin
+Scenario: create-issue-branch.sh without any argument is a usage error
+  Given a repository on branch main
+  When create-issue-branch.sh runs with no arguments
+  Then it exits 2 with usage on stderr
+```
+
+```gherkin
 Scenario: add-llamacpp-version.sh without an issue number is a usage error
   Given a repository with a clean manifest
   When add-llamacpp-version.sh v0.6.0 runs
+  Then it exits 2 with usage on stderr
+```
+
+```gherkin
+Scenario: add-llamacpp-version.sh without any argument is a usage error
+  Given a repository with a clean manifest
+  When add-llamacpp-version.sh runs with no arguments
   Then it exits 2 with usage on stderr
 ```
 
@@ -90,10 +104,56 @@ Scenario: open-issue-pr.sh without a base branch is a usage error
 ```
 
 ```gherkin
+Scenario: open-issue-pr.sh without any argument is a usage error
+  Given a repository on an issue branch
+  When open-issue-pr.sh runs with no arguments
+  Then it exits 2 with usage on stderr
+```
+
+```gherkin
 Scenario: A non-numeric issue number is a usage error
   Given a repository on branch main
   When create-issue-branch.sh "12;ls" releases/release-1.2.0 runs
   Then it exits 2 with usage on stderr
+```
+
+```gherkin
+Scenario: add-llamacpp-version.sh rejects a non-numeric issue number
+  Given a repository with a clean manifest
+  When add-llamacpp-version.sh v0.6.0 abc runs
+  Then it exits 2 with usage on stderr
+```
+
+```gherkin
+Scenario: open-issue-pr.sh rejects a non-numeric issue number
+  Given a repository on an issue branch
+  When open-issue-pr.sh abc releases/release-1.2.0 runs
+  Then it exits 2 with usage on stderr
+```
+
+An extra argument is also a usage error (my call), and a usage error is reported before the script touches anything.
+
+```gherkin
+Scenario: An extra argument is a usage error
+  Given a repository on branch main
+  When create-issue-branch.sh 123 releases/release-1.2.0 extra runs
+  Then it exits 2 with usage on stderr
+```
+
+```gherkin
+Scenario: A usage error calls nothing
+  Given stubbed gh and git ls-remote that record their calls
+  When add-llamacpp-version.sh v0.6.0 runs
+  Then neither stub records a call
+```
+
+No script prompts, so an orchestrator can run it unattended.
+
+```gherkin
+Scenario: A script completes with no terminal input
+  Given standard input is closed
+  When open-issue-pr.sh 123 releases/release-1.2.0 runs on a ready issue branch
+  Then it exits 0
 ```
 
 ## create-issue-branch.sh
@@ -117,6 +177,20 @@ Scenario: The new branch starts at the base branch on origin
   Given the local releases/release-1.2.0 is one commit behind origin
   When create-issue-branch.sh 123 releases/release-1.2.0 runs
   Then the new branch points at the commit origin has for releases/release-1.2.0
+```
+
+```gherkin
+Scenario: The branch script does not commit
+  Given origin's releases/release-1.2.0 is at commit C
+  When create-issue-branch.sh 123 releases/release-1.2.0 succeeds
+  Then the new branch points at C
+```
+
+```gherkin
+Scenario: The branch script does not push
+  Given a valid add-support issue 123
+  When create-issue-branch.sh 123 releases/release-1.2.0 succeeds
+  Then origin has no new branch
 ```
 
 ```gherkin
@@ -145,6 +219,34 @@ Scenario: A label outside the four is ignored
   Given issue 123 has the labels add-targets and llama-cpp
   When create-issue-branch.sh 123 releases/release-1.2.0 runs
   Then the branch name starts with add-targets/
+```
+
+```gherkin
+Scenario: A bug issue gets a bug branch
+  Given issue 123 has the label bug
+  When create-issue-branch.sh 123 releases/release-1.2.0 runs
+  Then the branch name starts with bug/
+```
+
+```gherkin
+Scenario: An enhancement issue gets an enhancement branch
+  Given issue 123 has the label enhancement
+  When create-issue-branch.sh 123 releases/release-1.2.0 runs
+  Then the branch name starts with enhancement/
+```
+
+```gherkin
+Scenario: An infrastructure issue gets an infrastructure branch
+  Given issue 123 has the label infrastructure
+  When create-issue-branch.sh 123 releases/release-1.2.0 runs
+  Then the branch name starts with infrastructure/
+```
+
+```gherkin
+Scenario: A word with no usable characters is dropped
+  Given issue 126 has the label bug and the title "Build fails - on arm"
+  When create-issue-branch.sh 126 releases/release-1.2.0 runs
+  Then the current branch is bug/issue-126-build-fails-on-arm
 ```
 
 The script stops, creating no branch, when it cannot form a valid name or start point: the issue cannot be read, it has none or more than one of the four labels, the title gives fewer than three words, the base branch is not on `origin`, or the branch already exists.
@@ -206,7 +308,7 @@ The script takes a llama.cpp release tag and the add-support issue number, and a
 
 The web interface is downloaded at build time as a prebuilt bundle named by a `bNNNN` build tag, held in `HF_UI_VERSION`. The build cannot work the number out from the shallow clone it uses, so the version file has to pin it.
 
-The release tag must have the form `vX.Y.Z` (my call, since the tag comes from a form and ends up in a file path). The script resolves it to a commit and takes the `bNNNN` tag on that same commit. When there are several, the highest number wins. Numbers are compared as integers.
+The release tag must have the form `vX.Y.Z` (my call, since the tag comes from a form and ends up in a file path). The script resolves it to a commit with `git ls-remote`, never cloning llama.cpp, and takes the `bNNNN` tag on that same commit. When there are several, the highest number wins. Numbers are compared as integers.
 
 ```gherkin
 Scenario: The bNNNN tag on the release commit is pinned
@@ -229,6 +331,13 @@ Scenario: The highest of several build tags wins
   Then the version file contains HF_UI_VERSION=b11429
 ```
 
+```gherkin
+Scenario: llama.cpp is not cloned
+  Given a stubbed git that records its llama.cpp commands
+  When add-llamacpp-version.sh v0.6.0 123 succeeds
+  Then the only upstream command recorded is ls-remote
+```
+
 If the bundle for a pinned tag cannot be downloaded, the llama.cpp build falls back to the `latest` bundle without failing ([`ui-assets.cmake`, `hf_download`, at v0.6.0](https://github.com/ggml-org/llama.cpp/blob/v0.6.0/scripts/ui-assets.cmake)). A bad pin would therefore go unnoticed, so the script checks that `https://huggingface.co/buckets/ggml-org/llama-ui/resolve/<bNNNN>/dist.tar.gz.sha256` answers HTTP 302 without following the redirect, as #52 asks.
 
 ```gherkin
@@ -239,10 +348,24 @@ Scenario: A bundle that answers 302 passes the check
 ```
 
 ```gherkin
+Scenario: The redirect is not followed
+  Given the bundle URL for b11429 answers 302 to a URL that answers 404
+  When add-llamacpp-version.sh v0.6.0 123 runs
+  Then it exits 0
+```
+
+```gherkin
 Scenario: A bundle that does not answer 302 stops the script
   Given the bundle URL for b11429 answers 404
   When add-llamacpp-version.sh v0.6.0 123 runs
   Then it exits 1 with b11429 named on stderr
+```
+
+```gherkin
+Scenario: A bundle request with no response stops the script
+  Given the request for the bundle URL times out
+  When add-llamacpp-version.sh v0.6.0 123 runs
+  Then it exits 1 and no file is written
 ```
 
 ```gherkin
@@ -275,7 +398,7 @@ Scenario: A release commit with no build tag stops the script
 
 ### Writing the version file
 
-The file is `conf/llamacpp-<release-tag>.env`. For v0.6.0, issue 123, run on 2026-12-09, it reads exactly as follows. The comments follow the existing version files, and `Created` and `Backing issue` are the two metadata lines (their position is my call).
+The file is `conf/llamacpp-<release-tag>.env`. For v0.6.0, issue 123, run on 2026-12-09, it reads exactly as follows. The comments follow the existing version files, and `Created` and `Backing issue` are the two metadata lines (their position is my call). `Created` is the UTC date of the run.
 
 ```bash
 # llama.cpp version axis: tag v0.6.0.
@@ -324,8 +447,22 @@ Scenario: The port comes from the nearest lower version
 ```
 
 ```gherkin
+Scenario: Versions compare as numbers
+  Given version files v0.9.0 with port 9000 and v0.10.0 with port 8080
+  When add-llamacpp-version.sh v0.11.0 123 runs
+  Then conf/llamacpp-v0.11.0.env sets LLAMA_ARG_PORT=8080
+```
+
+```gherkin
 Scenario: No lower version file stops the script
   Given conf/ holds no llamacpp file with a version below v0.6.0
+  When add-llamacpp-version.sh v0.6.0 123 runs
+  Then it exits 1 and no file is written
+```
+
+```gherkin
+Scenario: A lower version file without a port stops the script
+  Given the nearest lower version file has no LLAMA_ARG_PORT line
   When add-llamacpp-version.sh v0.6.0 123 runs
   Then it exits 1 and no file is written
 ```
@@ -349,10 +486,17 @@ Scenario: Both files are in one commit
 ```
 
 ```gherkin
-Scenario: The commit message names the version and the issue
+Scenario: The commit subject names the version
   Given a repository with a clean manifest
   When add-llamacpp-version.sh v0.6.0 123 succeeds
-  Then the subject is "Add llama.cpp v0.6.0 support" and the body is "Refs #123"
+  Then the commit subject is "Add llama.cpp v0.6.0 support"
+```
+
+```gherkin
+Scenario: The commit body names the issue
+  Given a repository with a clean manifest
+  When add-llamacpp-version.sh v0.6.0 123 succeeds
+  Then the commit body is "Refs #123"
 ```
 
 ```gherkin
@@ -372,6 +516,13 @@ Scenario: The version file path is the last line of stdout
 ```gherkin
 Scenario: A failed commit leaves no trace
   Given a pre-commit hook that rejects every commit
+  When add-llamacpp-version.sh v0.6.0 123 runs
+  Then it exits 1, the manifest is unchanged and conf/llamacpp-v0.6.0.env does not exist
+```
+
+```gherkin
+Scenario: A failed manifest update leaves no trace
+  Given release_manifest_tool.sh --add fails
   When add-llamacpp-version.sh v0.6.0 123 runs
   Then it exits 1, the manifest is unchanged and conf/llamacpp-v0.6.0.env does not exist
 ```
@@ -411,17 +562,38 @@ Scenario: The current branch is pushed
 ```
 
 ```gherkin
-Scenario: The pull request targets the base branch from the current branch
+Scenario: The pull request head is the current branch
   Given the current branch is add-targets/issue-123-add-llama-cpp-v0-6-0
   When open-issue-pr.sh 123 releases/release-1.2.0 runs
-  Then gh pr create receives that branch as head and releases/release-1.2.0 as base
+  Then gh pr create receives that branch as head
 ```
 
 ```gherkin
-Scenario: The pull request names the issue
+Scenario: The pull request base is the given branch
+  Given an issue branch with one new commit
+  When open-issue-pr.sh 123 releases/release-1.2.0 runs
+  Then gh pr create receives releases/release-1.2.0 as base
+```
+
+```gherkin
+Scenario: The pull request takes the issue title
   Given issue 123 has the title "[Add llama.cpp]: v0.6.0"
   When open-issue-pr.sh 123 releases/release-1.2.0 runs
-  Then gh pr create receives that title and the body "Refs #123"
+  Then gh pr create receives that title
+```
+
+```gherkin
+Scenario: The pull request body names the issue
+  Given a readable issue 123
+  When open-issue-pr.sh 123 releases/release-1.2.0 runs
+  Then gh pr create receives the body "Refs #123"
+```
+
+```gherkin
+Scenario: Shell characters in a title are not evaluated
+  Given issue 125 has the title "Crash on $(reboot) start"
+  When open-issue-pr.sh 125 releases/release-1.2.0 runs
+  Then gh pr create receives that title unchanged
 ```
 
 ```gherkin
@@ -431,7 +603,7 @@ Scenario: The pull request URL is the last line of stdout
   Then the last line of stdout is that URL
 ```
 
-It stops before pushing when there is nothing sensible to open: no branch is checked out, the current branch is the base branch, it has no commits beyond the base on `origin`, or the issue cannot be read. A failed push or a failed `gh pr create` is reported as a failure. A branch already pushed stays pushed.
+It stops before pushing when there is nothing sensible to open: no branch is checked out, the current branch is the base branch, the base branch is not on `origin`, it has no commits beyond the base on `origin`, or the issue cannot be read. A failed push or a failed `gh pr create` is reported as a failure. A branch already pushed stays pushed.
 
 ```gherkin
 Scenario: A detached HEAD stops the script
@@ -455,6 +627,13 @@ Scenario: A branch with no new commits stops the script
 ```
 
 ```gherkin
+Scenario: A missing base branch stops the pull request script
+  Given origin has no branch releases/release-9.9.9
+  When open-issue-pr.sh 123 releases/release-9.9.9 runs
+  Then it exits 1 and nothing is pushed
+```
+
+```gherkin
 Scenario: An unreadable issue stops the pull request script
   Given gh issue view fails for issue 999
   When open-issue-pr.sh 999 releases/release-1.2.0 runs
@@ -473,6 +652,13 @@ Scenario: A failed pull request creation is reported
   Given gh pr create fails
   When open-issue-pr.sh 123 releases/release-1.2.0 runs
   Then it exits 1
+```
+
+```gherkin
+Scenario: A pushed branch stays pushed
+  Given gh pr create fails after the push
+  When open-issue-pr.sh 123 releases/release-1.2.0 runs
+  Then origin still has the branch
 ```
 
 ## What's left to the builder
