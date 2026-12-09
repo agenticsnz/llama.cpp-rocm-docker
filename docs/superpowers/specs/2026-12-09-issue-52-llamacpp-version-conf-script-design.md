@@ -6,7 +6,7 @@ Date: 2026-12-09
 
 Adding a llama.cpp release to the project is manual today: create a branch for the add-support issue, look up the web UI build tag on the release commit, type `conf/llamacpp-<version>.env`, add the version to `build-conf/project-release.yaml`, commit, and open a pull request. This design replaces those steps with three bash scripts.
 
-It covers the llama.cpp side of #31. Issue #52 as written covers only the version file; its scope is wider than that, and the issue is to be updated to match. #31 will later add a central orchestrator script that calls these scripts, with a workflow `.yml` that does as little as possible around it. The workflows ship with release 1.2.0. Until then the scripts are run and tested locally.
+It covers the llama.cpp side of #31, and is the design for issue #52. #31 will later add a central orchestrator script that calls these scripts, with a workflow `.yml` that does as little as possible around it. The workflows ship with release 1.2.0. Until then the scripts are run and tested locally.
 
 ## Goals
 
