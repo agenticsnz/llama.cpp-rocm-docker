@@ -59,18 +59,18 @@ The previous version file is the `conf/llamacpp-v*.env` file with the highest ve
 ```gherkin
 Scenario: LLAMA_ARG_PORT is copied from the nearest lower version file
   Given conf/llamacpp-v0.5.0.env sets LLAMA_ARG_PORT=8080
-  And conf/llamacpp-v1.1.1.env sets LLAMA_ARG_PORT=9000
-  When the script writes conf/llamacpp-v1.3.0.env
-  Then conf/llamacpp-v1.3.0.env sets LLAMA_ARG_PORT=9000
+  And conf/llamacpp-v1.0.0.env sets LLAMA_ARG_PORT=9000
+  When the script writes conf/llamacpp-v1.1.1.env
+  Then conf/llamacpp-v1.1.1.env sets LLAMA_ARG_PORT=9000
 ```
 
 ```gherkin
 Scenario: A release with no lower version file stops before writing
-  Given no conf/llamacpp-v*.env file has a version below v0.1.0
-  When the script runs for v0.1.0
+  Given conf/ contains no llamacpp-v*.env file
+  When the script runs for v1.1.1
   Then it exits non-zero
   And stderr names the missing previous version file
-  And conf/llamacpp-v0.1.0.env is not created
+  And conf/llamacpp-v1.1.1.env is not created
 ```
 
 ### The file carries the header comments of the version files
@@ -79,9 +79,9 @@ The header comment block and the per-key comments are the template the existing 
 
 ```gherkin
 Scenario: The written file carries the header comments of the version files
-  Given conf/llamacpp-v1.1.1.env has a header comment block for tag v1.1.1
-  When scripts/write-llamacpp-version-conf.sh v1.3.0 52 runs
-  Then the comment lines before LLAMA_CPP_VERSION in conf/llamacpp-v1.3.0.env equal those of conf/llamacpp-v1.1.1.env with v1.1.1 replaced by v1.3.0
+  Given conf/llamacpp-v0.5.0.env has a header comment block that names tag v0.5.0
+  When the script runs for v1.1.1 in a fixture copy of the tree
+  Then the comment lines before LLAMA_CPP_VERSION in conf/llamacpp-v1.1.1.env equal those of conf/llamacpp-v0.5.0.env with v0.5.0 replaced by v1.1.1
 ```
 
 ### The file records its creation date
@@ -89,8 +89,8 @@ Scenario: The written file carries the header comments of the version files
 ```gherkin
 Scenario: The written file records the UTC date of the run
   Given the system clock reads the UTC date D
-  When scripts/write-llamacpp-version-conf.sh v1.3.0 52 runs
-  Then conf/llamacpp-v1.3.0.env contains the line # Created: D
+  When scripts/write-llamacpp-version-conf.sh v1.1.1 52 runs
+  Then conf/llamacpp-v1.1.1.env contains the line # Created: D
 ```
 
 ### The file records the backing issue
@@ -98,8 +98,8 @@ Scenario: The written file records the UTC date of the run
 ```gherkin
 Scenario: The written file records the backing issue
   Given the script is run with issue number 52
-  When scripts/write-llamacpp-version-conf.sh v1.3.0 52 runs
-  Then conf/llamacpp-v1.3.0.env contains the line # Backing issue: #52
+  When scripts/write-llamacpp-version-conf.sh v1.1.1 52 runs
+  Then conf/llamacpp-v1.1.1.env contains the line # Backing issue: #52
 ```
 
 ## Goals for failure handling
@@ -108,11 +108,11 @@ Scenario: The written file records the backing issue
 
 ```gherkin
 Scenario: An unknown release tag stops the script
-  Given the repository has no tag v9.9.9
-  When the script runs for v9.9.9
+  Given git ls-remote lists no tag equal to the release tag argument
+  When the script runs for that release tag
   Then it exits non-zero
-  And stderr names the tag v9.9.9
-  And no conf/llamacpp-v9.9.9.env file is created
+  And stderr names the release tag
+  And no conf/llamacpp-<release-tag>.env file is created
 ```
 
 ### A missing issue number stops the script
@@ -120,10 +120,10 @@ Scenario: An unknown release tag stops the script
 ```gherkin
 Scenario: A run without an issue number stops the script
   Given the script is run with a release tag and no issue number
-  When the script runs for v1.3.0
+  When the script runs for v1.1.1
   Then it exits non-zero
   And stderr names the missing issue number
-  And no conf/llamacpp-v1.3.0.env file is created
+  And conf/llamacpp-v1.1.1.env is not created
 ```
 
 ### A failed network lookup stops the script
@@ -134,7 +134,7 @@ Scenario: A failed git ls-remote stops the script without writing
   When the script runs for v1.1.1
   Then it exits non-zero
   And stderr reports the lookup failure
-  And no conf/llamacpp-v1.1.1.env file is created
+  And conf/llamacpp-v1.1.1.env is not created
 ```
 
 ### A commit with no bNNNN tag stops the script
@@ -147,7 +147,7 @@ Scenario: A release commit without a bNNNN tag stops the script
   When the script runs for v1.1.1
   Then it exits non-zero
   And stderr names the release tag v1.1.1
-  And no conf/llamacpp-v1.1.1.env file is created
+  And conf/llamacpp-v1.1.1.env is not created
 ```
 
 ### An unresolved Hugging Face bundle stops the script
@@ -159,7 +159,7 @@ Scenario: A bundle that does not return HTTP 302 stops the script
   When the script runs for v1.1.1
   Then it exits non-zero
   And stderr names the tag b12977
-  And no conf/llamacpp-v1.1.1.env file is created
+  And conf/llamacpp-v1.1.1.env is not created
 ```
 
 ```gherkin
@@ -170,6 +170,8 @@ Scenario: A bundle that returns HTTP 302 passes the check
   Then it exits zero
   And conf/llamacpp-v1.1.1.env is written
 ```
+
+## Goals for an existing version file
 
 ### An existing version file is completed, not replaced
 
@@ -283,8 +285,8 @@ The script adds the new stem with `scripts/release_manifest_tool.sh --add llama-
 ```gherkin
 Scenario: The script adds the new stem to the llama-cpp list
   Given build-conf/project-release.yaml lists only llamacpp-v0.5.0 under llama-cpp
-  When scripts/write-llamacpp-version-conf.sh v1.3.0 52 completes
-  Then the llama-cpp list is llamacpp-v0.5.0 followed by llamacpp-v1.3.0
+  When scripts/write-llamacpp-version-conf.sh v1.1.1 52 completes
+  Then the llama-cpp list is llamacpp-v0.5.0 followed by llamacpp-v1.1.1
 ```
 
 ### The version file is committed on its own
@@ -293,21 +295,21 @@ The script commits `conf/llamacpp-<tag>.env` before it changes the manifest.
 
 ```gherkin
 Scenario: The version file commit changes only the version file
-  Given the script has written conf/llamacpp-v1.3.0.env
+  Given the script has written conf/llamacpp-v1.1.1.env
   When the script commits the version file
-  Then the new commit changes only conf/llamacpp-v1.3.0.env
+  Then the new commit changes only conf/llamacpp-v1.1.1.env
 ```
 
 ```gherkin
 Scenario: The version file commit subject names the version file
-  Given the script has written conf/llamacpp-v1.3.0.env
+  Given the script has written conf/llamacpp-v1.1.1.env
   When the script commits the version file
-  Then the commit subject is Add llamacpp-v1.3.0 version file
+  Then the commit subject is Add llamacpp-v1.1.1 version file
 ```
 
 ```gherkin
 Scenario: The version file commit body names the backing issue
-  Given the script has written conf/llamacpp-v1.3.0.env for issue 52
+  Given the script has written conf/llamacpp-v1.1.1.env for issue 52
   When the script commits the version file
   Then the commit body contains Refs #52
 ```
@@ -318,25 +320,25 @@ The script commits `build-conf/project-release.yaml` as a second commit, after t
 
 ```gherkin
 Scenario: The manifest commit changes only the manifest
-  Given the script has added llamacpp-v1.3.0 to the llama-cpp list
+  Given the script has added llamacpp-v1.1.1 to the llama-cpp list
   When the script commits the manifest
   Then the new commit changes only build-conf/project-release.yaml
 ```
 
 ```gherkin
 Scenario: The manifest commit subject names the added version
-  Given the script has added llamacpp-v1.3.0 to the llama-cpp list
+  Given the script has added llamacpp-v1.1.1 to the llama-cpp list
   When the script commits the manifest
-  Then the commit subject is Add llamacpp-v1.3.0 to the llama.cpp support list
+  Then the commit subject is Add llamacpp-v1.1.1 to the llama.cpp support list
 ```
 
 ### A complete run with nothing to change commits nothing
 
 ```gherkin
 Scenario: A run that changes nothing makes no commit
-  Given conf/llamacpp-v1.3.0.env already holds every expected line
-  And build-conf/project-release.yaml already lists llamacpp-v1.3.0 under llama-cpp
-  When the script runs for v1.3.0 with issue number 52
+  Given conf/llamacpp-v1.1.1.env already holds every expected line
+  And build-conf/project-release.yaml already lists llamacpp-v1.1.1 under llama-cpp
+  When the script runs for v1.1.1 with issue number 52
   Then it exits zero
   And no new commit is made
 ```
@@ -345,9 +347,9 @@ Scenario: A run that changes nothing makes no commit
 
 ```gherkin
 Scenario: A complete version file with a missing manifest entry commits only the manifest
-  Given conf/llamacpp-v1.3.0.env already holds every expected line
-  And build-conf/project-release.yaml does not list llamacpp-v1.3.0 under llama-cpp
-  When the script runs for v1.3.0 with issue number 52
+  Given conf/llamacpp-v1.1.1.env already holds every expected line
+  And build-conf/project-release.yaml does not list llamacpp-v1.1.1 under llama-cpp
+  When the script runs for v1.1.1 with issue number 52
   Then it exits zero
   And the only new commit changes only build-conf/project-release.yaml
 ```
@@ -392,6 +394,7 @@ The highest-number rule for multiple `bNNNN` tags was chosen by the user.
 
 - No clone. Lookups use `git ls-remote` only.
 - The upstream repository is `https://github.com/ggml-org/llama.cpp.git`. The script reads it from one variable, so tests can point it at a fixture.
+- Upstream v1 tags were checked on 2026-12-09 with `git ls-remote --tags`: `v1.0.0`, `v1.1.0` and `v1.1.1` exist, and no `v1.2.0` or `v1.3.0` tag exists. The examples use only `v1.1.1` for the new release and existing tags for the previous ones.
 - The HF bundle check needs network access and is a live check. Tests stub `curl`.
 - The bundle probe URL is `https://huggingface.co/buckets/ggml-org/llama-ui/resolve/<tag>/dist.tar.gz.sha256`. It was confirmed on 2026-12-09: a request for `b12977` returns HTTP 302 without following redirects. The same tag's `dist.tar.gz` also returns 302, and `build-rocm.sh` logs that bundle as the one it downloads.
 - The script commits its results itself, as two commits (see the commit goals below). Each commit names only the files it changed.
@@ -403,6 +406,11 @@ The highest-number rule for multiple `bNNNN` tags was chosen by the user.
 
 ## Decisions
 
+- **User decision:** the script commits its version file when it completes, and adds the version to `build-conf/project-release.yaml` with `scripts/release_manifest_tool.sh --add`, then commits that change.
+- **My call:** the two commits are separate. The version file commit comes first, so the manifest never names a file that is not in git.
+- **My call:** the commit subjects are `Add llamacpp-<tag> version file` and `Add llamacpp-<tag> to the llama.cpp support list`. The version file commit body is `Refs #<issue>`.
+- **My call:** if the manifest already lists the stem, the script does not call `--add`, because the tool rejects a duplicate.
+- **My call:** a run that changes nothing makes no commit.
 - **My call:** the issue number is a second positional argument, supplied by #31's flow.
 - **My call:** the creation date is read from the clock when the script runs (`date -u +%F`), written as `YYYY-MM-DD` in a line `# Created: <date>`. Tests set the date by stubbing `date`, so no scenario hard-codes it.
 - **My call:** the backing issue is written as a line `# Backing issue: #<number>`.
@@ -410,11 +418,6 @@ The highest-number rule for multiple `bNNNN` tags was chosen by the user.
 - **My call:** when the version file exists, the script appends each missing line after the existing lines, in template order, and never rewrites an existing line.
 - **My call:** an existing key line with a different value stops the script. The file is left unchanged, because the values disagree and only a person can say which is right.
 - **My call:** an existing metadata line is kept, even when its value differs from this run's date or issue number.
-- **User decision:** the script commits its version file when it completes, and adds the version to `build-conf/project-release.yaml` with `scripts/release_manifest_tool.sh --add`, then commits that change.
-- **My call:** the two commits are separate. The version file commit comes first, so the manifest never names a file that is not in git.
-- **My call:** the commit subjects are `Add llamacpp-<tag> version file` and `Add llamacpp-<tag> to the llama.cpp support list`. The version file commit body is `Refs #<issue>`.
-- **My call:** if the manifest already lists the stem, the script does not call `--add`, because the tool rejects a duplicate.
-- **My call:** a run that changes nothing makes no commit.
 - **My call:** every derivation and check runs before an existing file is changed. On any failure the file is left as it was: a new file is not created, and an existing file is not changed.
 - **My call:** the bundle probe is a request that does not follow redirects (no `curl -L`) and expects HTTP 302. Following the redirect would test the CDN rather than the tag.
 - **User decision:** multiple `bNNNN` tags on one commit resolve to the highest number.
