@@ -1,441 +1,482 @@
-# llama.cpp Version Conf Script — Design
+# llama.cpp Version Addition Scripts: Design
 
 Date: 2026-12-09
 
 ## Intent
 
-Issue #52, part of #31. When an add-support issue for a new llama.cpp release is accepted, #31's flow writes `conf/llamacpp-<version>.env` on the branch it creates. Today that file is typed by hand. `HF_UI_VERSION=b12977` in `conf/llamacpp-v1.1.1.env` was looked up manually from the release commit. The script replaces that lookup. It also makes the flow stop with a message when it cannot find a correct value, instead of writing an empty or wrong UI pin.
+Adding a llama.cpp release to the project is manual today: create a branch for the add-support issue, look up the web UI build tag on the release commit, type `conf/llamacpp-<version>.env`, add the version to `build-conf/project-release.yaml`, commit, and open a pull request. This design replaces those steps with three bash scripts.
 
-## Terms
-
-- **Axis**: one of three groups in the project manifest, `llama-cpp`, `amd-rocm` and `amd-arch`. Each group lists the version files for one component. The groups are defined in `docs/superpowers/specs/2026-11-11-project-release-manifest-design.md`, and `scripts/release_manifest_tool.sh` accepts only these three names.
-- **Stem**: a version file's name without its directory and `.env` suffix. The stem `llamacpp-v0.5.0` names `conf/llamacpp-v0.5.0.env`. The manifest lists stems, not paths.
-- **Release tag**: a git tag on the llama.cpp repository, `https://github.com/ggml-org/llama.cpp.git`, such as `v1.1.1`. The **release commit** is the commit the tag points to. For `v1.1.1` that is `1579b02545274244eb159d204218d8dfab37baf0`, which this spec abbreviates to `1579b025`. Checked on 2026-12-09 with `git ls-remote --tags`.
-- **bNNNN build tag**: a second git tag on the same repository, named `b` followed by an integer build number, such as `b12977`. The tag `b12977` points to the same commit as `v1.1.1`. Checked on 2026-12-09: the repository has about 8,300 `bNNNN` tags. Upstream reads these tags with `git describe --tags --match "b[0-9]*"` in `ui/apps/chat/CMakeLists.txt`.
-- **Web UI bundle**: the web chat interface for llama.cpp. Upstream either builds it from its `ui/` source or downloads a prebuilt copy, and compiles the result into the build (`ui/apps/chat/CMakeLists.txt` and `scripts/ui-assets.cmake`, both at tag `v1.1.1`).
-- **Hugging Face bucket `ggml-org/llama-ui`**: the Hugging Face storage that holds prebuilt web UI bundles, one per tag. Upstream sets it with `LLAMA_UI_HF_BUCKET` in `ui/apps/chat/CMakeLists.txt`. The bundle is fetched from `https://huggingface.co/buckets/<bucket>/resolve/<tag>/dist.tar.gz`, as `scripts/ui-assets.cmake` builds that URL.
-- **`dist.tar.gz` and `dist.tar.gz.sha256`**: `dist.tar.gz` is the web UI bundle archive. `dist.tar.gz.sha256` holds its expected SHA-256 checksum. The build downloads the checksum first and the archive second, and it rejects an archive whose checksum does not match (`scripts/ui-assets.cmake`, the download and checksum steps).
-- **`HF_UI_VERSION`**: the build variable that names the bundle tag to download. Upstream sets it from the `HF_UI_VERSION` environment variable, or else from the build number as `b<number>`, or else leaves it empty (`ui/apps/chat/CMakeLists.txt`). In this repository, `src/docker/Dockerfile.rocm` declares it as a build argument (`ARG HF_UI_VERSION`), and `build-rocm.sh` passes the version file's value to it.
-- **Why the version file pins it**: a shallow git clone has no history, so the build cannot count commits to derive the build number. Upstream says so in a comment in `ui/apps/chat/CMakeLists.txt`, at lines 29 and 30 of tag `v1.1.1`. The version file therefore sets the `bNNNN` tag explicitly.
+It covers the llama.cpp side of #31. Issue #52 as written covers only the version file; its scope is wider than that, and the issue is to be updated to match. #31 will later add a central orchestrator script that calls these scripts, with a workflow `.yml` that does as little as possible around it. The workflows ship with release 1.2.0. Until then the scripts are run and tested locally.
 
 ## Goals
 
-### The script writes the version file
-
-`scripts/write-llamacpp-version-conf.sh <release-tag> <issue-number>` writes `conf/llamacpp-<release-tag>.env`. The file carries the header comments and per-key comments of the existing version files, the three keys `LLAMA_CPP_VERSION`, `LLAMA_ARG_PORT` and `HF_UI_VERSION`, and two metadata comment lines recording the creation date and the backing issue. `LLAMA_CPP_VERSION` is the input tag. The issue number is the second argument, supplied by #31's flow from the add-support issue.
-
-### The file contains exactly the three version keys
-
-```gherkin
-Scenario: The script writes exactly the three version keys
-  Given the release tag v1.1.1 resolves to commit 1579b025 which carries tag b12977
-  And conf/llamacpp-v0.5.0.env sets LLAMA_ARG_PORT=8080
-  When scripts/write-llamacpp-version-conf.sh v1.1.1 52 runs
-  Then conf/llamacpp-v1.1.1.env contains exactly the three key lines LLAMA_CPP_VERSION=v1.1.1, LLAMA_ARG_PORT=8080 and HF_UI_VERSION=b12977
-```
-
-### The derived tag is the bNNNN tag on the release commit
-
-The script resolves the release tag to a commit with `git ls-remote --tags <repo> refs/tags/<tag>^{}`, then lists the `bNNNN` tags with `git ls-remote --tags <repo>` and keeps those whose SHA matches. No clone is made.
-
-```gherkin
-Scenario: A single bNNNN tag on the release commit is derived
-  Given the release tag v1.1.1 resolves to commit 1579b025
-  And commit 1579b025 is the only commit carrying a bNNNN tag, which is b12977
-  When the script derives HF_UI_VERSION
-  Then HF_UI_VERSION is b12977
-```
-
-### The highest bNNNN wins when a commit carries several
-
-Build numbers are compared as integers, so `b12977` beats `b9999`. This is the decision recorded for the issue's open question.
-
-```gherkin
-Scenario: The highest numbered bNNNN tag wins
-  Given the release commit carries tags b12977 and b12980
-  When the script derives HF_UI_VERSION
-  Then HF_UI_VERSION is b12980
-```
-
-```gherkin
-Scenario: Build numbers compare as integers, not as text
-  Given the release commit carries tags b9999 and b12977
-  When the script derives HF_UI_VERSION
-  Then HF_UI_VERSION is b12977
-```
-
-### The port is carried over from the previous version file
-
-The previous version file is the `conf/llamacpp-v*.env` file with the highest version below the release tag, ordered with `sort -V`. Its `LLAMA_ARG_PORT` is copied unchanged.
-
-```gherkin
-Scenario: LLAMA_ARG_PORT is copied from the nearest lower version file
-  Given conf/llamacpp-v0.5.0.env sets LLAMA_ARG_PORT=8080
-  And conf/llamacpp-v1.0.0.env sets LLAMA_ARG_PORT=9000
-  When the script writes conf/llamacpp-v1.1.1.env
-  Then conf/llamacpp-v1.1.1.env sets LLAMA_ARG_PORT=9000
-```
-
-```gherkin
-Scenario: A release with no lower version file stops before writing
-  Given conf/ contains no llamacpp-v*.env file
-  When the script runs for v1.1.1
-  Then it exits non-zero
-  And stderr names the missing previous version file
-  And conf/llamacpp-v1.1.1.env is not created
-```
-
-### The file carries the header comments of the version files
-
-The header comment block and the per-key comments are the template the existing version files use, with the release tag, the commit and the `bNNNN` tag filled in.
-
-```gherkin
-Scenario: The written file carries the header comments of the version files
-  Given conf/llamacpp-v0.5.0.env has a header comment block that names tag v0.5.0
-  When the script runs for v1.1.1 in a fixture copy of the tree
-  Then the comment lines before LLAMA_CPP_VERSION in conf/llamacpp-v1.1.1.env equal those of conf/llamacpp-v0.5.0.env with v0.5.0 replaced by v1.1.1
-```
-
-### The file records its creation date
-
-```gherkin
-Scenario: The written file records the UTC date of the run
-  Given the system clock reads the UTC date D
-  When scripts/write-llamacpp-version-conf.sh v1.1.1 52 runs
-  Then conf/llamacpp-v1.1.1.env contains the line # Created: D
-```
-
-### The file records the backing issue
-
-```gherkin
-Scenario: The written file records the backing issue
-  Given the script is run with issue number 52
-  When scripts/write-llamacpp-version-conf.sh v1.1.1 52 runs
-  Then conf/llamacpp-v1.1.1.env contains the line # Backing issue: #52
-```
-
-## Goals for failure handling
-
-### A release tag that does not exist stops the script
-
-```gherkin
-Scenario: An unknown release tag stops the script
-  Given git ls-remote lists no tag equal to the release tag argument
-  When the script runs for that release tag
-  Then it exits non-zero
-  And stderr names the release tag
-  And no conf/llamacpp-<release-tag>.env file is created
-```
-
-### A missing issue number stops the script
-
-```gherkin
-Scenario: A run without an issue number stops the script
-  Given the script is run with a release tag and no issue number
-  When the script runs for v1.1.1
-  Then it exits non-zero
-  And stderr names the missing issue number
-  And conf/llamacpp-v1.1.1.env is not created
-```
-
-### A failed network lookup stops the script
-
-```gherkin
-Scenario: A failed git ls-remote stops the script without writing
-  Given git ls-remote cannot reach the repository
-  When the script runs for v1.1.1
-  Then it exits non-zero
-  And stderr reports the lookup failure
-  And conf/llamacpp-v1.1.1.env is not created
-```
-
-### A commit with no bNNNN tag stops the script
-
-The issue requires this to stop rather than write an empty value.
-
-```gherkin
-Scenario: A release commit without a bNNNN tag stops the script
-  Given the release tag v1.1.1 resolves to a commit with no bNNNN tag
-  When the script runs for v1.1.1
-  Then it exits non-zero
-  And stderr names the release tag v1.1.1
-  And conf/llamacpp-v1.1.1.env is not created
-```
-
-### An unresolved Hugging Face bundle stops the script
-
-```gherkin
-Scenario: A bundle that does not return HTTP 302 stops the script
-  Given HF_UI_VERSION derives to b12977
-  And the dist.tar.gz.sha256 URL for b12977 returns HTTP 404
-  When the script runs for v1.1.1
-  Then it exits non-zero
-  And stderr names the tag b12977
-  And conf/llamacpp-v1.1.1.env is not created
-```
-
-```gherkin
-Scenario: A bundle that returns HTTP 302 passes the check
-  Given HF_UI_VERSION derives to b12977
-  And the dist.tar.gz.sha256 URL for b12977 returns HTTP 302
-  When the script runs for v1.1.1
-  Then it exits zero
-  And conf/llamacpp-v1.1.1.env is written
-```
-
-## Goals for an existing version file
-
-### An existing version file is completed, not replaced
-
-If the output file already exists, the script performs every derivation and check first. It then compares the file with the expected lines. Missing lines are appended after the existing lines, in template order. An existing line is never rewritten.
-
-### A complete existing version file is left unchanged
-
-```gherkin
-Scenario: A complete existing version file is left unchanged
-  Given conf/llamacpp-v1.1.1.env already holds every expected line
-  When the script runs for v1.1.1 with issue number 52
-  Then it exits zero
-  And conf/llamacpp-v1.1.1.env is unchanged
-```
-
-### A missing key line is appended
-
-```gherkin
-Scenario: A missing key line is appended after the existing lines
-  Given conf/llamacpp-v1.1.1.env holds every expected line except HF_UI_VERSION
-  When the script runs for v1.1.1 with issue number 52
-  Then it exits zero
-  And conf/llamacpp-v1.1.1.env contains the line HF_UI_VERSION=b12977 after its existing lines
-```
-
-### A missing metadata line is appended
-
-```gherkin
-Scenario: A missing backing issue line is appended after the existing lines
-  Given conf/llamacpp-v1.1.1.env holds every expected line except # Backing issue: #52
-  When the script runs for v1.1.1 with issue number 52
-  Then it exits zero
-  And conf/llamacpp-v1.1.1.env contains the line # Backing issue: #52 after its existing lines
-```
-
-### A missing header comment line is appended
-
-```gherkin
-Scenario: A missing header comment line is appended after the existing lines
-  Given conf/llamacpp-v1.1.1.env holds every expected line except the header line # llama.cpp version axis: tag v1.1.1.
-  When the script runs for v1.1.1 with issue number 52
-  Then it exits zero
-  And conf/llamacpp-v1.1.1.env contains the header line # llama.cpp version axis: tag v1.1.1. after its existing lines
-```
-
-### An existing metadata line is kept
-
-```gherkin
-Scenario: An existing creation date line is kept and not updated
-  Given conf/llamacpp-v1.1.1.env contains the line # Created: 2026-11-01
-  When the script runs for v1.1.1 with issue number 52 on a UTC date D that differs from 2026-11-01
-  Then conf/llamacpp-v1.1.1.env still contains the line # Created: 2026-11-01
-  And conf/llamacpp-v1.1.1.env does not contain the line # Created: D
-```
-
-### A conflicting key value stops the script
-
-```gherkin
-Scenario: An existing key line with a different value stops the script
-  Given conf/llamacpp-v1.1.1.env contains HF_UI_VERSION=b12000
-  And the release commit derives HF_UI_VERSION=b12977
-  When the script runs for v1.1.1 with issue number 52
-  Then it exits non-zero
-  And stderr names HF_UI_VERSION and both values
-  And conf/llamacpp-v1.1.1.env is unchanged
-```
-
-### A failed check leaves an existing version file unchanged
-
-```gherkin
-Scenario: A failed bundle check leaves an incomplete existing version file unchanged
-  Given conf/llamacpp-v1.1.1.env holds every expected line except HF_UI_VERSION
-  And the dist.tar.gz.sha256 URL for b12977 returns HTTP 404
-  When the script runs for v1.1.1 with issue number 52
-  Then it exits non-zero
-  And conf/llamacpp-v1.1.1.env is unchanged
-```
-
-## Goals for the written file
-
-### The written HF_UI_VERSION matches the bNNNN format
-
-`tests/test_build_args.sh` already requires `^HF_UI_VERSION=b[0-9]+$` in every version file. The script's output must pass that format.
-
-```gherkin
-Scenario: The written file passes the bNNNN format check
-  Given the script has written conf/llamacpp-v1.1.1.env
-  When the HF_UI_VERSION line is matched against ^HF_UI_VERSION=b[0-9]+$
-  Then the line matches
-```
-
-### Hand-written v1.1.1 is reproduced
-
-`conf/llamacpp-v1.1.1.env` was written by hand and is untracked. Its values and comments are the expected output for v1.1.1 and serve as a check on the script.
-
-```gherkin
-Scenario: The script reproduces the hand-checked v1.1.1 values and comments
-  Given the fixture repository resolves v1.1.1 to commit 1579b025 carrying b12977
-  And the previous version file is conf/llamacpp-v0.5.0.env
-  When the script runs for v1.1.1 with issue number 52 in a copy of the tree
-  Then the three key lines equal those in conf/llamacpp-v1.1.1.env
-  And the comment lines equal those in conf/llamacpp-v1.1.1.env, except the two metadata lines
-```
-
-## Goals for the manifest and commits
-
-### The script adds the version to the llama.cpp support list
-
-The script adds the new stem with `scripts/release_manifest_tool.sh --add llama-cpp <stem>`, which appends it to the end of the list.
-
-```gherkin
-Scenario: The script adds the new stem to the llama-cpp list
-  Given build-conf/project-release.yaml lists only llamacpp-v0.5.0 under llama-cpp
-  When scripts/write-llamacpp-version-conf.sh v1.1.1 52 completes
-  Then the llama-cpp list is llamacpp-v0.5.0 followed by llamacpp-v1.1.1
-```
-
-### The version file is committed on its own
-
-The script commits `conf/llamacpp-<tag>.env` before it changes the manifest.
-
-```gherkin
-Scenario: The version file commit changes only the version file
-  Given the script has written conf/llamacpp-v1.1.1.env
-  When the script commits the version file
-  Then the new commit changes only conf/llamacpp-v1.1.1.env
-```
-
-```gherkin
-Scenario: The version file commit subject names the version file
-  Given the script has written conf/llamacpp-v1.1.1.env
-  When the script commits the version file
-  Then the commit subject is Add llamacpp-v1.1.1 version file
-```
-
-```gherkin
-Scenario: The version file commit body names the backing issue
-  Given the script has written conf/llamacpp-v1.1.1.env for issue 52
-  When the script commits the version file
-  Then the commit body contains Refs #52
-```
-
-### The manifest change is committed on its own
-
-The script commits `build-conf/project-release.yaml` as a second commit, after the version file commit.
-
-```gherkin
-Scenario: The manifest commit changes only the manifest
-  Given the script has added llamacpp-v1.1.1 to the llama-cpp list
-  When the script commits the manifest
-  Then the new commit changes only build-conf/project-release.yaml
-```
-
-```gherkin
-Scenario: The manifest commit subject names the added version
-  Given the script has added llamacpp-v1.1.1 to the llama-cpp list
-  When the script commits the manifest
-  Then the commit subject is Add llamacpp-v1.1.1 to the llama.cpp support list
-```
-
-### A complete run with nothing to change commits nothing
-
-```gherkin
-Scenario: A run that changes nothing makes no commit
-  Given conf/llamacpp-v1.1.1.env already holds every expected line
-  And build-conf/project-release.yaml already lists llamacpp-v1.1.1 under llama-cpp
-  When the script runs for v1.1.1 with issue number 52
-  Then it exits zero
-  And no new commit is made
-```
-
-### A complete version file with a missing manifest entry commits only the manifest
-
-```gherkin
-Scenario: A complete version file with a missing manifest entry commits only the manifest
-  Given conf/llamacpp-v1.1.1.env already holds every expected line
-  And build-conf/project-release.yaml does not list llamacpp-v1.1.1 under llama-cpp
-  When the script runs for v1.1.1 with issue number 52
-  Then it exits zero
-  And the only new commit changes only build-conf/project-release.yaml
-```
-
-### A failed check makes no commit
-
-```gherkin
-Scenario: A failed bundle check makes no commit
-  Given the dist.tar.gz.sha256 URL for b12977 returns HTTP 404
-  When the script runs for v1.1.1 with issue number 52
-  Then it exits non-zero
-  And no new commit is made
-```
-
-## Flow
-
-```mermaid
-graph TB
-    A[Release tag and issue number] --> B[ls-remote: tag to commit SHA]
-    B -->|tag missing| X1[Stop: report tag]
-    B --> C[ls-remote: list bNNNN tags]
-    C --> D[Keep tags on the same SHA]
-    D -->|none| X2[Stop: no bNNNN tag]
-    D --> E[Choose highest numeric bNNNN]
-    E --> F[Check HF bundle returns 302]
-    F -->|not 302| X3[Stop: bundle unresolved]
-    F --> G[Carry LLAMA_ARG_PORT from nearest lower file]
-    G --> H[Write conf/llamacpp-tag.env with header, keys and metadata]
-    H --> I[Commit conf/llamacpp-tag.env]
-    I --> J[Add stem to llama-cpp list with release_manifest_tool.sh]
-    J --> K[Commit build-conf/project-release.yaml]
-```
-
-## Approaches
-
-1. **Bash script in `scripts/` (chosen).** The repo's build and release tooling is bash (`scripts/build-rocm.sh`, `scripts/release_manifest_tool.sh`), and the tests in `tests/` are bash. The script needs only `git`, `curl` and `sort`.
-2. **Python script.** Would parse tags more safely, but no Python tooling exists in `scripts/`, and it would add a runtime dependency to the flow for little gain.
-
-The highest-number rule for multiple `bNNNN` tags was chosen by the user.
-
-## Constraints
-
-- No clone. Lookups use `git ls-remote` only.
-- The upstream repository is `https://github.com/ggml-org/llama.cpp.git`. The script reads it from one variable, so tests can point it at a fixture.
-- Upstream v1 tags were checked on 2026-12-09 with `git ls-remote --tags`: `v1.0.0`, `v1.1.0` and `v1.1.1` exist, and no `v1.2.0` or `v1.3.0` tag exists. The examples use only `v1.1.1` for the new release and existing tags for the previous ones.
-- The HF bundle check needs network access and is a live check. Tests stub `curl`.
-- The bundle probe URL is `https://huggingface.co/buckets/ggml-org/llama-ui/resolve/<tag>/dist.tar.gz.sha256`. It was confirmed on 2026-12-09: a request for `b12977` returns HTTP 302 without following redirects. The same tag's `dist.tar.gz` also returns 302, and `build-rocm.sh` logs that bundle as the one it downloads.
-- The script commits its results itself, as two commits (see the commit goals below). Each commit names only the files it changed.
+- One command each to create the issue branch, add the llama.cpp version and open the pull request.
+- The branch and pull request scripts work for any issue, so other flows can use them.
+- A value that cannot be determined or verified stops the run. Nothing is guessed.
+- An orchestrator can call every script without a prompt.
 
 ## Non-goals
 
-- Deriving `LLAMA_CPP_VERSION` or `LLAMA_ARG_PORT` from upstream. The port is carried over, not discovered (issue #52 scope).
-- Changing `Dockerfile.rocm`, `build-rocm.sh`, or the workflow. Wiring the script into #31's flow belongs to #31.
+- The orchestrator script and the workflow `.yml`. They belong to #31.
+- The compatibility matrix. It belongs to #28.
+- The ROCm version file (#51).
+- Deciding how axis additions are released. The project version describes the non-axis parts of the image, so tying axes to releases is to be reconsidered after 1.2.0.
+- A second label per add-support form, so that workflows can tell the forms apart. It belongs to #31.
+- Closing the add-support issue. GitHub's closing keywords do nothing on a pull request into a non-default branch ([Linking a pull request to an issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue#linking-a-pull-request-to-an-issue-using-a-keyword)).
 
-## Decisions
+## Anti-goals
 
-- **User decision:** the script commits its version file when it completes, and adds the version to `build-conf/project-release.yaml` with `scripts/release_manifest_tool.sh --add`, then commits that change.
-- **My call:** the two commits are separate. The version file commit comes first, so the manifest never names a file that is not in git.
-- **My call:** the commit subjects are `Add llamacpp-<tag> version file` and `Add llamacpp-<tag> to the llama.cpp support list`. The version file commit body is `Refs #<issue>`.
-- **My call:** if the manifest already lists the stem, the script does not call `--add`, because the tool rejects a duplicate.
-- **My call:** a run that changes nothing makes no commit.
-- **My call:** the issue number is a second positional argument, supplied by #31's flow.
-- **My call:** the creation date is read from the clock when the script runs (`date -u +%F`), written as `YYYY-MM-DD` in a line `# Created: <date>`. Tests set the date by stubbing `date`, so no scenario hard-codes it.
-- **My call:** the backing issue is written as a line `# Backing issue: #<number>`.
-- **My call:** the header and per-key comments come from a template in the script, with the tag, commit and `bNNNN` tag filled in.
-- **My call:** when the version file exists, the script appends each missing line after the existing lines, in template order, and never rewrites an existing line.
-- **My call:** an existing key line with a different value stops the script. The file is left unchanged, because the values disagree and only a person can say which is right.
-- **My call:** an existing metadata line is kept, even when its value differs from this run's date or issue number.
-- **My call:** every derivation and check runs before an existing file is changed. On any failure the file is left as it was: a new file is not created, and an existing file is not changed.
-- **My call:** the bundle probe is a request that does not follow redirects (no `curl -L`) and expects HTTP 302. Following the redirect would test the CDN rather than the tag.
-- **User decision:** multiple `bNNNN` tags on one commit resolve to the highest number.
+These would make the work a failure even if it ran:
+
+- A version file with an empty or wrong `HF_UI_VERSION`.
+- A version file committed without its manifest entry, or the reverse.
+- Issue text being executed or reaching a file path unchecked.
+- A branch or pull request script that only works for llama.cpp.
+
+## Approaches
+
+| Approach | Trade-off |
+|---|---|
+| **A. Three standalone scripts (chosen)** | Each runs and tests on its own, and two are reusable. The caller must know the order. |
+| B. The three plus a wrapper | One command locally, but the wrapper duplicates the sequencing #31's orchestrator will hold. |
+| C. One script with subcommands | One entry point, but the generic steps end up inside a llama.cpp tool. |
+
+A was chosen because it keeps the generic steps reusable and leaves sequencing to #31.
+
+## Constraints
+
+- Bash, matching the existing tooling. The three scripts exist only for CI/CD, so they live in `.cicd/scripts/`. Their tests live in `tests/`.
+- The manifest is changed only through `scripts/release_manifest_tool.sh --add`, which needs `yq` v4.
+- llama.cpp is never cloned. Upstream is queried with `git ls-remote`.
+- The scripts act on the repository that contains them. A branch created from a base that does not yet carry the scripts will not have them, so running all three by hand works once they are on the base branch.
+- Automated tests stub `gh`, `curl` and the upstream `git ls-remote` queries. Running the pull request script by hand opens a real pull request.
+- In a workflow, `gh` reads its credential from `GH_TOKEN` ([Using GitHub CLI in workflows](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-github-cli)). Supplying it is the caller's job.
+
+## Behaviour common to all three scripts
+
+```
+.cicd/scripts/create-issue-branch.sh   <issue-number> <base-branch>
+.cicd/scripts/add-llamacpp-version.sh  <release-tag> <issue-number>
+.cicd/scripts/open-issue-pr.sh         <issue-number> <base-branch>
+```
+
+The base branch is always passed in, never worked out, so the link between axes and releases can change without changing the scripts.
+
+A script succeeds with exit status 0. It fails with a message on stderr: status 2 for wrong arguments and status 1 for a failed check or step, as `release_manifest_tool.sh` does (my call). On success the last line of stdout is the one result a caller needs: the branch name, the version file path or the pull request URL (my call).
+
+Every argument is required, and an issue number must be digits only.
+
+A missing argument stops each script before it does anything.
+
+```gherkin
+Scenario: create-issue-branch.sh without a base branch is a usage error
+  Given a repository on branch main
+  When create-issue-branch.sh 123 runs
+  Then it exits 2 with usage on stderr
+```
+
+```gherkin
+Scenario: add-llamacpp-version.sh without an issue number is a usage error
+  Given a repository with a clean manifest
+  When add-llamacpp-version.sh v0.6.0 runs
+  Then it exits 2 with usage on stderr
+```
+
+```gherkin
+Scenario: open-issue-pr.sh without a base branch is a usage error
+  Given a repository on an issue branch
+  When open-issue-pr.sh 123 runs
+  Then it exits 2 with usage on stderr
+```
+
+```gherkin
+Scenario: A non-numeric issue number is a usage error
+  Given a repository on branch main
+  When create-issue-branch.sh "12;ls" releases/release-1.2.0 runs
+  Then it exits 2 with usage on stderr
+```
+
+## create-issue-branch.sh
+
+The script creates the branch that `CONTRIBUTING.md` requires, `<label>/issue-<number>-<short-description>`, from the base branch as it is on `origin`, and switches to it so the next script commits there. It does not commit or push.
+
+The label is the issue's one label out of `bug`, `enhancement`, `infrastructure` and `add-targets`. Other labels are ignored.
+
+The short description comes from the issue title (my call). Each whitespace-separated word is lowercased, every run of other characters inside it becomes a hyphen, and hyphens at its ends are removed. Words left empty are dropped and the first five are kept. A form prefix such as `[Add llama.cpp]:` counts as words. Because only `a-z`, `0-9` and hyphens survive, a title cannot inject anything into the branch name.
+
+```gherkin
+Scenario: An add-support issue gets its branch
+  Given issue 123 has the label add-targets and the title "[Add llama.cpp]: v0.6.0"
+  And origin has the branch releases/release-1.2.0
+  When create-issue-branch.sh 123 releases/release-1.2.0 runs
+  Then the current branch is add-targets/issue-123-add-llama-cpp-v0-6-0
+```
+
+```gherkin
+Scenario: The new branch starts at the base branch on origin
+  Given the local releases/release-1.2.0 is one commit behind origin
+  When create-issue-branch.sh 123 releases/release-1.2.0 runs
+  Then the new branch points at the commit origin has for releases/release-1.2.0
+```
+
+```gherkin
+Scenario: The branch name is the last line of stdout
+  Given issue 123 has the label add-targets and the title "[Add llama.cpp]: v0.6.0"
+  When create-issue-branch.sh 123 releases/release-1.2.0 succeeds
+  Then the last line of stdout is add-targets/issue-123-add-llama-cpp-v0-6-0
+```
+
+```gherkin
+Scenario: A long title is cut to five words
+  Given issue 124 has the label bug and the title "Container toolkit is not detected on rootless hosts"
+  When create-issue-branch.sh 124 releases/release-1.2.0 runs
+  Then the current branch is bug/issue-124-container-toolkit-is-not-detected
+```
+
+```gherkin
+Scenario: Shell characters in a title do not reach the branch name
+  Given issue 125 has the label bug and the title "Crash on $(reboot) start"
+  When create-issue-branch.sh 125 releases/release-1.2.0 runs
+  Then the current branch is bug/issue-125-crash-on-reboot-start
+```
+
+```gherkin
+Scenario: A label outside the four is ignored
+  Given issue 123 has the labels add-targets and llama-cpp
+  When create-issue-branch.sh 123 releases/release-1.2.0 runs
+  Then the branch name starts with add-targets/
+```
+
+The script stops, creating no branch, when it cannot form a valid name or start point: the issue cannot be read, it has none or more than one of the four labels, the title gives fewer than three words, the base branch is not on `origin`, or the branch already exists.
+
+```gherkin
+Scenario: An issue that cannot be read stops the script
+  Given gh issue view fails for issue 999
+  When create-issue-branch.sh 999 releases/release-1.2.0 runs
+  Then it exits 1 and no branch is created
+```
+
+```gherkin
+Scenario: An issue with none of the four labels stops the script
+  Given issue 123 has no labels
+  When create-issue-branch.sh 123 releases/release-1.2.0 runs
+  Then it exits 1 and no branch is created
+```
+
+```gherkin
+Scenario: An issue with two of the four labels stops the script
+  Given issue 123 has the labels bug and add-targets
+  When create-issue-branch.sh 123 releases/release-1.2.0 runs
+  Then it exits 1 and no branch is created
+```
+
+```gherkin
+Scenario: A title with fewer than three words stops the script
+  Given issue 123 has the label bug and the title "It crashes"
+  When create-issue-branch.sh 123 releases/release-1.2.0 runs
+  Then it exits 1 and no branch is created
+```
+
+```gherkin
+Scenario: A base branch missing from origin stops the script
+  Given origin has no branch releases/release-9.9.9
+  When create-issue-branch.sh 123 releases/release-9.9.9 runs
+  Then it exits 1 and no branch is created
+```
+
+```gherkin
+Scenario: A branch that exists locally stops the script
+  Given a local branch add-targets/issue-123-add-llama-cpp-v0-6-0 exists
+  When create-issue-branch.sh 123 releases/release-1.2.0 runs for that issue
+  Then it exits 1 and the current branch is unchanged
+```
+
+```gherkin
+Scenario: A branch that exists on origin stops the script
+  Given origin has the branch add-targets/issue-123-add-llama-cpp-v0-6-0
+  When create-issue-branch.sh 123 releases/release-1.2.0 runs for that issue
+  Then it exits 1 and the current branch is unchanged
+```
+
+## add-llamacpp-version.sh
+
+The script takes a llama.cpp release tag and the add-support issue number, and adds that release to the current branch: it writes the version file, adds it to the support list and commits both.
+
+### Finding the web UI build tag
+
+The web interface is downloaded at build time as a prebuilt bundle named by a `bNNNN` build tag, held in `HF_UI_VERSION`. The build cannot work the number out from the shallow clone it uses, so the version file has to pin it.
+
+The release tag must have the form `vX.Y.Z` (my call, since the tag comes from a form and ends up in a file path). The script resolves it to a commit and takes the `bNNNN` tag on that same commit. When there are several, the highest number wins. Numbers are compared as integers.
+
+```gherkin
+Scenario: The bNNNN tag on the release commit is pinned
+  Given upstream v0.6.0 resolves to commit d8123504, which carries only b11429
+  When add-llamacpp-version.sh v0.6.0 123 runs
+  Then the version file contains HF_UI_VERSION=b11429
+```
+
+```gherkin
+Scenario: A tag without a peeled ref is still resolved
+  Given upstream lists v0.6.0 with no ^{} line, pointing at a commit that carries b11429
+  When add-llamacpp-version.sh v0.6.0 123 runs
+  Then the version file contains HF_UI_VERSION=b11429
+```
+
+```gherkin
+Scenario: The highest of several build tags wins
+  Given the release commit carries b9999 and b11429
+  When add-llamacpp-version.sh v0.6.0 123 runs
+  Then the version file contains HF_UI_VERSION=b11429
+```
+
+If the bundle for a pinned tag cannot be downloaded, the llama.cpp build falls back to the `latest` bundle without failing ([`ui-assets.cmake`, `hf_download`, at v0.6.0](https://github.com/ggml-org/llama.cpp/blob/v0.6.0/scripts/ui-assets.cmake)). A bad pin would therefore go unnoticed, so the script checks that `https://huggingface.co/buckets/ggml-org/llama-ui/resolve/<bNNNN>/dist.tar.gz.sha256` answers HTTP 302 without following the redirect, as #52 asks.
+
+```gherkin
+Scenario: A bundle that answers 302 passes the check
+  Given the bundle URL for b11429 answers 302
+  When add-llamacpp-version.sh v0.6.0 123 runs
+  Then it exits 0
+```
+
+```gherkin
+Scenario: A bundle that does not answer 302 stops the script
+  Given the bundle URL for b11429 answers 404
+  When add-llamacpp-version.sh v0.6.0 123 runs
+  Then it exits 1 with b11429 named on stderr
+```
+
+```gherkin
+Scenario: A malformed release tag stops the script
+  Given the release tag argument is "../v0.6.0"
+  When add-llamacpp-version.sh "../v0.6.0" 123 runs
+  Then it exits 2 and no file is written
+```
+
+```gherkin
+Scenario: A release tag unknown upstream stops the script
+  Given upstream has no tag v9.9.9
+  When add-llamacpp-version.sh v9.9.9 123 runs
+  Then it exits 1 with v9.9.9 named on stderr
+```
+
+```gherkin
+Scenario: A failed upstream query stops the script
+  Given git ls-remote cannot reach upstream
+  When add-llamacpp-version.sh v0.6.0 123 runs
+  Then it exits 1 and no file is written
+```
+
+```gherkin
+Scenario: A release commit with no build tag stops the script
+  Given the release commit carries no bNNNN tag
+  When add-llamacpp-version.sh v0.6.0 123 runs
+  Then it exits 1 and no file is written
+```
+
+### Writing the version file
+
+The file is `conf/llamacpp-<release-tag>.env`. For v0.6.0, issue 123, run on 2026-12-09, it reads exactly as follows. The comments follow the existing version files, and `Created` and `Backing issue` are the two metadata lines (their position is my call).
+
+```bash
+# llama.cpp version axis: tag v0.6.0.
+#
+# Owned here: the llama.cpp tag the source checkout is fetched at, and any
+# build variable that exists only because this version needs it. A new
+# llama.cpp release adds a file beside this one. Every such file must set
+# HF_UI_VERSION to the bNNNN build tag on its release commit, which
+# tests/test_build_args.sh enforces. Keys another axis owns belong
+# in that axis's file, and a key here reaches the build only when it is an axis
+# key or Dockerfile.rocm declares a matching ARG, so a typo cannot silently do
+# nothing.
+#
+# Created: 2026-12-09
+# Backing issue: #123
+
+LLAMA_CPP_VERSION=v0.6.0
+
+# The port this image serves on. llama-server reads LLAMA_ARG_PORT as its
+# --port. build-rocm.sh passes this value to the build as --build-arg.
+LLAMA_ARG_PORT=8080
+
+# The bNNNN build tag on this release's commit (v0.6.0 is commit d8123504,
+# tagged b11429). The web UI bundle is fetched by this tag; a shallow clone has
+# no commit count to derive it from. build-rocm.sh passes this value to the
+# build as --build-arg.
+HF_UI_VERSION=b11429
+```
+
+```gherkin
+Scenario: The version file matches the template
+  Given upstream v0.6.0 is commit d8123504 with tag b11429
+  And the UTC date is 2026-12-09
+  And conf/llamacpp-v0.5.0.env sets LLAMA_ARG_PORT=8080
+  When add-llamacpp-version.sh v0.6.0 123 runs
+  Then conf/llamacpp-v0.6.0.env equals the template above
+```
+
+`LLAMA_ARG_PORT` is not discoverable upstream. It is copied from the version file with the highest version below the new one, so adding an older release does not pick up a newer release's port.
+
+```gherkin
+Scenario: The port comes from the nearest lower version
+  Given version files v0.5.0 with port 8080 and v1.1.1 with port 9000
+  When add-llamacpp-version.sh v0.6.0 123 runs
+  Then conf/llamacpp-v0.6.0.env sets LLAMA_ARG_PORT=8080
+```
+
+```gherkin
+Scenario: No lower version file stops the script
+  Given conf/ holds no llamacpp file with a version below v0.6.0
+  When add-llamacpp-version.sh v0.6.0 123 runs
+  Then it exits 1 and no file is written
+```
+
+### Adding to the support list and committing
+
+The script adds `llamacpp-<release-tag>` to the `llama-cpp` list with `release_manifest_tool.sh --add`, then makes **one commit containing both the version file and the manifest**. The commit is the atomic unit: either both are committed or the working tree is as it was before the run. The subject is `Add llama.cpp <release-tag> support` and the body is `Refs #<issue>` (my call).
+
+```gherkin
+Scenario: The new version is listed in the manifest
+  Given the llama-cpp list holds only llamacpp-v0.5.0
+  When add-llamacpp-version.sh v0.6.0 123 succeeds
+  Then the llama-cpp list holds llamacpp-v0.5.0 then llamacpp-v0.6.0
+```
+
+```gherkin
+Scenario: Both files are in one commit
+  Given the current branch has HEAD at commit C
+  When add-llamacpp-version.sh v0.6.0 123 succeeds
+  Then there is exactly one commit after C, changing the version file and the manifest
+```
+
+```gherkin
+Scenario: The commit message names the version and the issue
+  Given a repository with a clean manifest
+  When add-llamacpp-version.sh v0.6.0 123 succeeds
+  Then the subject is "Add llama.cpp v0.6.0 support" and the body is "Refs #123"
+```
+
+```gherkin
+Scenario: Unrelated staged changes stay out of the commit
+  Given README.md has a staged change
+  When add-llamacpp-version.sh v0.6.0 123 succeeds
+  Then README.md is still staged and is not in the new commit
+```
+
+```gherkin
+Scenario: The version file path is the last line of stdout
+  Given a repository with a clean manifest
+  When add-llamacpp-version.sh v0.6.0 123 succeeds
+  Then the last line of stdout is conf/llamacpp-v0.6.0.env
+```
+
+```gherkin
+Scenario: A failed commit leaves no trace
+  Given a pre-commit hook that rejects every commit
+  When add-llamacpp-version.sh v0.6.0 123 runs
+  Then it exits 1, the manifest is unchanged and conf/llamacpp-v0.6.0.env does not exist
+```
+
+The script never overwrites work (my call). It stops if the version file already exists, if the manifest already lists the version, or if the manifest has uncommitted changes that the commit would sweep up.
+
+```gherkin
+Scenario: An existing version file stops the script
+  Given conf/llamacpp-v0.6.0.env exists
+  When add-llamacpp-version.sh v0.6.0 123 runs
+  Then it exits 1 and that file is unchanged
+```
+
+```gherkin
+Scenario: A version already in the manifest stops the script
+  Given the llama-cpp list already holds llamacpp-v0.6.0
+  When add-llamacpp-version.sh v0.6.0 123 runs
+  Then it exits 1 and no file is written
+```
+
+```gherkin
+Scenario: Uncommitted manifest changes stop the script
+  Given build-conf/project-release.yaml has an uncommitted change
+  When add-llamacpp-version.sh v0.6.0 123 runs
+  Then it exits 1 and the manifest keeps that change only
+```
+
+## open-issue-pr.sh
+
+The script pushes the current branch to `origin` and opens a pull request from it into the base branch. It knows nothing about llama.cpp. The title is the issue's title and the body is `Refs #<issue>`, which names the issue as `CONTRIBUTING.md` requires. Title and body are passed to `gh` as data and never evaluated.
+
+```gherkin
+Scenario: The current branch is pushed
+  Given the current branch is an issue branch with one new commit
+  When open-issue-pr.sh 123 releases/release-1.2.0 runs
+  Then origin has that branch at the same commit
+```
+
+```gherkin
+Scenario: The pull request targets the base branch from the current branch
+  Given the current branch is add-targets/issue-123-add-llama-cpp-v0-6-0
+  When open-issue-pr.sh 123 releases/release-1.2.0 runs
+  Then gh pr create receives that branch as head and releases/release-1.2.0 as base
+```
+
+```gherkin
+Scenario: The pull request names the issue
+  Given issue 123 has the title "[Add llama.cpp]: v0.6.0"
+  When open-issue-pr.sh 123 releases/release-1.2.0 runs
+  Then gh pr create receives that title and the body "Refs #123"
+```
+
+```gherkin
+Scenario: The pull request URL is the last line of stdout
+  Given gh pr create prints a pull request URL
+  When open-issue-pr.sh 123 releases/release-1.2.0 succeeds
+  Then the last line of stdout is that URL
+```
+
+It stops before pushing when there is nothing sensible to open: no branch is checked out, the current branch is the base branch, it has no commits beyond the base on `origin`, or the issue cannot be read. A failed push or a failed `gh pr create` is reported as a failure. A branch already pushed stays pushed.
+
+```gherkin
+Scenario: A detached HEAD stops the script
+  Given no branch is checked out
+  When open-issue-pr.sh 123 releases/release-1.2.0 runs
+  Then it exits 1 and nothing is pushed
+```
+
+```gherkin
+Scenario: Running on the base branch stops the script
+  Given the current branch is releases/release-1.2.0
+  When open-issue-pr.sh 123 releases/release-1.2.0 runs
+  Then it exits 1 and nothing is pushed
+```
+
+```gherkin
+Scenario: A branch with no new commits stops the script
+  Given the current branch has no commits beyond origin's releases/release-1.2.0
+  When open-issue-pr.sh 123 releases/release-1.2.0 runs
+  Then it exits 1 and nothing is pushed
+```
+
+```gherkin
+Scenario: An unreadable issue stops the pull request script
+  Given gh issue view fails for issue 999
+  When open-issue-pr.sh 999 releases/release-1.2.0 runs
+  Then it exits 1 and nothing is pushed
+```
+
+```gherkin
+Scenario: A failed push opens no pull request
+  Given origin rejects the push
+  When open-issue-pr.sh 123 releases/release-1.2.0 runs
+  Then it exits 1 and gh pr create is not called
+```
+
+```gherkin
+Scenario: A failed pull request creation is reported
+  Given gh pr create fails
+  When open-issue-pr.sh 123 releases/release-1.2.0 runs
+  Then it exits 1
+```
 
 ## What's left to the builder
 
-- Exact test assertions, their wording, and the fixture layout.
-- How `git ls-remote` and `curl` are stubbed in tests.
-- The exit codes and message wording.
+- How the scripts split into functions and shared files, within the project's coding standards.
+- Message wording.
+- Test fixtures and how `gh`, `curl` and `git ls-remote` are stubbed.
