@@ -171,14 +171,80 @@ Scenario: A bundle that returns HTTP 302 passes the check
   And conf/llamacpp-v1.1.1.env is written
 ```
 
-### An existing version file is never overwritten
+### An existing version file is completed, not replaced
+
+If the output file already exists, the script performs every derivation and check first. It then compares the file with the expected lines. Missing lines are appended after the existing lines, in template order. An existing line is never rewritten.
+
+### A complete existing version file is left unchanged
 
 ```gherkin
-Scenario: An existing version file is left unchanged
-  Given conf/llamacpp-v1.1.1.env already exists with HF_UI_VERSION=b12977
-  When the script runs for v1.1.1
+Scenario: A complete existing version file is left unchanged
+  Given conf/llamacpp-v1.1.1.env already holds every expected line
+  When the script runs for v1.1.1 with issue number 52
+  Then it exits zero
+  And conf/llamacpp-v1.1.1.env is unchanged
+```
+
+### A missing key line is appended
+
+```gherkin
+Scenario: A missing key line is appended after the existing lines
+  Given conf/llamacpp-v1.1.1.env holds every expected line except HF_UI_VERSION
+  When the script runs for v1.1.1 with issue number 52
+  Then it exits zero
+  And conf/llamacpp-v1.1.1.env contains the line HF_UI_VERSION=b12977 after its existing lines
+```
+
+### A missing metadata line is appended
+
+```gherkin
+Scenario: A missing backing issue line is appended after the existing lines
+  Given conf/llamacpp-v1.1.1.env holds every expected line except # Backing issue: #52
+  When the script runs for v1.1.1 with issue number 52
+  Then it exits zero
+  And conf/llamacpp-v1.1.1.env contains the line # Backing issue: #52 after its existing lines
+```
+
+### A missing header comment line is appended
+
+```gherkin
+Scenario: A missing header comment line is appended after the existing lines
+  Given conf/llamacpp-v1.1.1.env holds every expected line except the header line # llama.cpp version axis: tag v1.1.1.
+  When the script runs for v1.1.1 with issue number 52
+  Then it exits zero
+  And conf/llamacpp-v1.1.1.env contains the header line # llama.cpp version axis: tag v1.1.1. after its existing lines
+```
+
+### An existing metadata line is kept
+
+```gherkin
+Scenario: An existing creation date line is kept and not updated
+  Given conf/llamacpp-v1.1.1.env contains the line # Created: 2026-11-01
+  When the script runs on 2026-12-09 for v1.1.1 with issue number 52
+  Then conf/llamacpp-v1.1.1.env still contains the line # Created: 2026-11-01
+  And conf/llamacpp-v1.1.1.env does not contain the line # Created: 2026-12-09
+```
+
+### A conflicting key value stops the script
+
+```gherkin
+Scenario: An existing key line with a different value stops the script
+  Given conf/llamacpp-v1.1.1.env contains HF_UI_VERSION=b12000
+  And the release commit derives HF_UI_VERSION=b12977
+  When the script runs for v1.1.1 with issue number 52
   Then it exits non-zero
-  And stderr says the file already exists
+  And stderr names HF_UI_VERSION and both values
+  And conf/llamacpp-v1.1.1.env is unchanged
+```
+
+### A failed check leaves an existing version file unchanged
+
+```gherkin
+Scenario: A failed bundle check leaves an incomplete existing version file unchanged
+  Given conf/llamacpp-v1.1.1.env holds every expected line except HF_UI_VERSION
+  And the dist.tar.gz.sha256 URL for b12977 returns HTTP 404
+  When the script runs for v1.1.1 with issue number 52
+  Then it exits non-zero
   And conf/llamacpp-v1.1.1.env is unchanged
 ```
 
@@ -250,8 +316,10 @@ The highest-number rule for multiple `bNNNN` tags was chosen by the user.
 - **My call:** the creation date is the UTC date of the run, written as `YYYY-MM-DD` in a line `# Created: <date>`.
 - **My call:** the backing issue is written as a line `# Backing issue: #<number>`.
 - **My call:** the header and per-key comments come from a template in the script, with the tag, commit and `bNNNN` tag filled in.
-- **My call:** the script refuses to overwrite an existing version file.
-- **My call:** the script writes nothing on any failure, so a failed run leaves the tree unchanged.
+- **My call:** when the version file exists, the script appends each missing line after the existing lines, in template order, and never rewrites an existing line.
+- **My call:** an existing key line with a different value stops the script. The file is left unchanged, because the values disagree and only a person can say which is right.
+- **My call:** an existing metadata line is kept, even when its value differs from this run's date or issue number.
+- **My call:** every derivation and check runs before an existing file is changed. On any failure the file is left as it was: a new file is not created, and an existing file is not changed.
 - **My call:** the bundle probe is a request that does not follow redirects (no `curl -L`) and expects HTTP 302. Following the redirect would test the CDN rather than the tag.
 - **User decision:** multiple `bNNNN` tags on one commit resolve to the highest number.
 
