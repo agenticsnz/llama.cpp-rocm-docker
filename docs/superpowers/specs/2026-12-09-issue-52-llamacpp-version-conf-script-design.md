@@ -60,8 +60,8 @@ The previous version file is the `conf/llamacpp-v*.env` file with the highest ve
 Scenario: LLAMA_ARG_PORT is copied from the nearest lower version file
   Given conf/llamacpp-v0.5.0.env sets LLAMA_ARG_PORT=8080
   And conf/llamacpp-v1.1.1.env sets LLAMA_ARG_PORT=9000
-  When the script writes conf/llamacpp-v1.2.0.env
-  Then conf/llamacpp-v1.2.0.env sets LLAMA_ARG_PORT=9000
+  When the script writes conf/llamacpp-v1.3.0.env
+  Then conf/llamacpp-v1.3.0.env sets LLAMA_ARG_PORT=9000
 ```
 
 ```gherkin
@@ -80,8 +80,8 @@ The header comment block and the per-key comments are the template the existing 
 ```gherkin
 Scenario: The written file carries the header comments of the version files
   Given conf/llamacpp-v1.1.1.env has a header comment block for tag v1.1.1
-  When scripts/write-llamacpp-version-conf.sh v1.2.0 52 runs
-  Then the comment lines before LLAMA_CPP_VERSION in conf/llamacpp-v1.2.0.env equal those of conf/llamacpp-v1.1.1.env with v1.1.1 replaced by v1.2.0
+  When scripts/write-llamacpp-version-conf.sh v1.3.0 52 runs
+  Then the comment lines before LLAMA_CPP_VERSION in conf/llamacpp-v1.3.0.env equal those of conf/llamacpp-v1.1.1.env with v1.1.1 replaced by v1.3.0
 ```
 
 ### The file records its creation date
@@ -89,8 +89,8 @@ Scenario: The written file carries the header comments of the version files
 ```gherkin
 Scenario: The written file records the UTC date of the run
   Given the system clock reads the UTC date D
-  When scripts/write-llamacpp-version-conf.sh v1.2.0 52 runs
-  Then conf/llamacpp-v1.2.0.env contains the line # Created: D
+  When scripts/write-llamacpp-version-conf.sh v1.3.0 52 runs
+  Then conf/llamacpp-v1.3.0.env contains the line # Created: D
 ```
 
 ### The file records the backing issue
@@ -98,8 +98,8 @@ Scenario: The written file records the UTC date of the run
 ```gherkin
 Scenario: The written file records the backing issue
   Given the script is run with issue number 52
-  When scripts/write-llamacpp-version-conf.sh v1.2.0 52 runs
-  Then conf/llamacpp-v1.2.0.env contains the line # Backing issue: #52
+  When scripts/write-llamacpp-version-conf.sh v1.3.0 52 runs
+  Then conf/llamacpp-v1.3.0.env contains the line # Backing issue: #52
 ```
 
 ## Goals for failure handling
@@ -120,10 +120,10 @@ Scenario: An unknown release tag stops the script
 ```gherkin
 Scenario: A run without an issue number stops the script
   Given the script is run with a release tag and no issue number
-  When the script runs for v1.2.0
+  When the script runs for v1.3.0
   Then it exits non-zero
   And stderr names the missing issue number
-  And no conf/llamacpp-v1.2.0.env file is created
+  And no conf/llamacpp-v1.3.0.env file is created
 ```
 
 ### A failed network lookup stops the script
@@ -283,8 +283,8 @@ The script adds the new stem with `scripts/release_manifest_tool.sh --add llama-
 ```gherkin
 Scenario: The script adds the new stem to the llama-cpp list
   Given build-conf/project-release.yaml lists only llamacpp-v0.5.0 under llama-cpp
-  When scripts/write-llamacpp-version-conf.sh v1.2.0 52 completes
-  Then the llama-cpp list is llamacpp-v0.5.0 followed by llamacpp-v1.2.0
+  When scripts/write-llamacpp-version-conf.sh v1.3.0 52 completes
+  Then the llama-cpp list is llamacpp-v0.5.0 followed by llamacpp-v1.3.0
 ```
 
 ### The version file is committed on its own
@@ -293,21 +293,21 @@ The script commits `conf/llamacpp-<tag>.env` before it changes the manifest.
 
 ```gherkin
 Scenario: The version file commit changes only the version file
-  Given the script has written conf/llamacpp-v1.2.0.env
+  Given the script has written conf/llamacpp-v1.3.0.env
   When the script commits the version file
-  Then the new commit changes only conf/llamacpp-v1.2.0.env
+  Then the new commit changes only conf/llamacpp-v1.3.0.env
 ```
 
 ```gherkin
 Scenario: The version file commit subject names the version file
-  Given the script has written conf/llamacpp-v1.2.0.env
+  Given the script has written conf/llamacpp-v1.3.0.env
   When the script commits the version file
-  Then the commit subject is Add llamacpp-v1.2.0 version file
+  Then the commit subject is Add llamacpp-v1.3.0 version file
 ```
 
 ```gherkin
 Scenario: The version file commit body names the backing issue
-  Given the script has written conf/llamacpp-v1.2.0.env for issue 52
+  Given the script has written conf/llamacpp-v1.3.0.env for issue 52
   When the script commits the version file
   Then the commit body contains Refs #52
 ```
@@ -318,25 +318,25 @@ The script commits `build-conf/project-release.yaml` as a second commit, after t
 
 ```gherkin
 Scenario: The manifest commit changes only the manifest
-  Given the script has added llamacpp-v1.2.0 to the llama-cpp list
+  Given the script has added llamacpp-v1.3.0 to the llama-cpp list
   When the script commits the manifest
   Then the new commit changes only build-conf/project-release.yaml
 ```
 
 ```gherkin
 Scenario: The manifest commit subject names the added version
-  Given the script has added llamacpp-v1.2.0 to the llama-cpp list
+  Given the script has added llamacpp-v1.3.0 to the llama-cpp list
   When the script commits the manifest
-  Then the commit subject is Add llamacpp-v1.2.0 to the llama.cpp support list
+  Then the commit subject is Add llamacpp-v1.3.0 to the llama.cpp support list
 ```
 
 ### A complete run with nothing to change commits nothing
 
 ```gherkin
 Scenario: A run that changes nothing makes no commit
-  Given conf/llamacpp-v1.2.0.env already holds every expected line
-  And build-conf/project-release.yaml already lists llamacpp-v1.2.0 under llama-cpp
-  When the script runs for v1.2.0 with issue number 52
+  Given conf/llamacpp-v1.3.0.env already holds every expected line
+  And build-conf/project-release.yaml already lists llamacpp-v1.3.0 under llama-cpp
+  When the script runs for v1.3.0 with issue number 52
   Then it exits zero
   And no new commit is made
 ```
@@ -345,9 +345,9 @@ Scenario: A run that changes nothing makes no commit
 
 ```gherkin
 Scenario: A complete version file with a missing manifest entry commits only the manifest
-  Given conf/llamacpp-v1.2.0.env already holds every expected line
-  And build-conf/project-release.yaml does not list llamacpp-v1.2.0 under llama-cpp
-  When the script runs for v1.2.0 with issue number 52
+  Given conf/llamacpp-v1.3.0.env already holds every expected line
+  And build-conf/project-release.yaml does not list llamacpp-v1.3.0 under llama-cpp
+  When the script runs for v1.3.0 with issue number 52
   Then it exits zero
   And the only new commit changes only build-conf/project-release.yaml
 ```
