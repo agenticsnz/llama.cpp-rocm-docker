@@ -274,6 +274,94 @@ Scenario: The script reproduces the hand-checked v1.1.1 values and comments
   And the comment lines equal those in conf/llamacpp-v1.1.1.env, except the two metadata lines
 ```
 
+## Goals for the manifest and commits
+
+### The script adds the version to the llama.cpp support list
+
+The script adds the new stem with `scripts/release_manifest_tool.sh --add llama-cpp <stem>`, which appends it to the end of the list.
+
+```gherkin
+Scenario: The script adds the new stem to the llama-cpp list
+  Given build-conf/project-release.yaml lists only llamacpp-v0.5.0 under llama-cpp
+  When scripts/write-llamacpp-version-conf.sh v1.2.0 52 completes
+  Then the llama-cpp list is llamacpp-v0.5.0 followed by llamacpp-v1.2.0
+```
+
+### The version file is committed on its own
+
+The script commits `conf/llamacpp-<tag>.env` before it changes the manifest.
+
+```gherkin
+Scenario: The version file commit changes only the version file
+  Given the script has written conf/llamacpp-v1.2.0.env
+  When the script commits the version file
+  Then the new commit changes only conf/llamacpp-v1.2.0.env
+```
+
+```gherkin
+Scenario: The version file commit subject names the version file
+  Given the script has written conf/llamacpp-v1.2.0.env
+  When the script commits the version file
+  Then the commit subject is Add llamacpp-v1.2.0 version file
+```
+
+```gherkin
+Scenario: The version file commit body names the backing issue
+  Given the script has written conf/llamacpp-v1.2.0.env for issue 52
+  When the script commits the version file
+  Then the commit body contains Refs #52
+```
+
+### The manifest change is committed on its own
+
+The script commits `build-conf/project-release.yaml` as a second commit, after the version file commit.
+
+```gherkin
+Scenario: The manifest commit changes only the manifest
+  Given the script has added llamacpp-v1.2.0 to the llama-cpp list
+  When the script commits the manifest
+  Then the new commit changes only build-conf/project-release.yaml
+```
+
+```gherkin
+Scenario: The manifest commit subject names the added version
+  Given the script has added llamacpp-v1.2.0 to the llama-cpp list
+  When the script commits the manifest
+  Then the commit subject is Add llamacpp-v1.2.0 to the llama.cpp support list
+```
+
+### A complete run with nothing to change commits nothing
+
+```gherkin
+Scenario: A run that changes nothing makes no commit
+  Given conf/llamacpp-v1.2.0.env already holds every expected line
+  And build-conf/project-release.yaml already lists llamacpp-v1.2.0 under llama-cpp
+  When the script runs for v1.2.0 with issue number 52
+  Then it exits zero
+  And no new commit is made
+```
+
+### A complete version file with a missing manifest entry commits only the manifest
+
+```gherkin
+Scenario: A complete version file with a missing manifest entry commits only the manifest
+  Given conf/llamacpp-v1.2.0.env already holds every expected line
+  And build-conf/project-release.yaml does not list llamacpp-v1.2.0 under llama-cpp
+  When the script runs for v1.2.0 with issue number 52
+  Then it exits zero
+  And the only new commit changes only build-conf/project-release.yaml
+```
+
+### A failed check makes no commit
+
+```gherkin
+Scenario: A failed bundle check makes no commit
+  Given the dist.tar.gz.sha256 URL for b12977 returns HTTP 404
+  When the script runs for v1.1.1 with issue number 52
+  Then it exits non-zero
+  And no new commit is made
+```
+
 ## Flow
 
 ```mermaid
@@ -288,6 +376,9 @@ graph TB
     F -->|not 302| X3[Stop: bundle unresolved]
     F --> G[Carry LLAMA_ARG_PORT from nearest lower file]
     G --> H[Write conf/llamacpp-tag.env with header, keys and metadata]
+    H --> I[Commit conf/llamacpp-tag.env]
+    I --> J[Add stem to llama-cpp list with release_manifest_tool.sh]
+    J --> K[Commit build-conf/project-release.yaml]
 ```
 
 ## Approaches
@@ -303,7 +394,7 @@ The highest-number rule for multiple `bNNNN` tags was chosen by the user.
 - The upstream repository is `https://github.com/ggml-org/llama.cpp.git`. The script reads it from one variable, so tests can point it at a fixture.
 - The HF bundle check needs network access and is a live check. Tests stub `curl`.
 - The bundle probe URL is `https://huggingface.co/buckets/ggml-org/llama-ui/resolve/<tag>/dist.tar.gz.sha256`. It was confirmed on 2026-12-09: a request for `b12977` returns HTTP 302 without following redirects. The same tag's `dist.tar.gz` also returns 302, and `build-rocm.sh` logs that bundle as the one it downloads.
-- The script writes one file. It does not commit; #31's flow commits.
+- The script commits its results itself, as two commits (see the commit goals below). Each commit names only the files it changed.
 
 ## Non-goals
 
@@ -319,6 +410,11 @@ The highest-number rule for multiple `bNNNN` tags was chosen by the user.
 - **My call:** when the version file exists, the script appends each missing line after the existing lines, in template order, and never rewrites an existing line.
 - **My call:** an existing key line with a different value stops the script. The file is left unchanged, because the values disagree and only a person can say which is right.
 - **My call:** an existing metadata line is kept, even when its value differs from this run's date or issue number.
+- **User decision:** the script commits its version file when it completes, and adds the version to `build-conf/project-release.yaml` with `scripts/release_manifest_tool.sh --add`, then commits that change.
+- **My call:** the two commits are separate. The version file commit comes first, so the manifest never names a file that is not in git.
+- **My call:** the commit subjects are `Add llamacpp-<tag> version file` and `Add llamacpp-<tag> to the llama.cpp support list`. The version file commit body is `Refs #<issue>`.
+- **My call:** if the manifest already lists the stem, the script does not call `--add`, because the tool rejects a duplicate.
+- **My call:** a run that changes nothing makes no commit.
 - **My call:** every derivation and check runs before an existing file is changed. On any failure the file is left as it was: a new file is not created, and an existing file is not changed.
 - **My call:** the bundle probe is a request that does not follow redirects (no `curl -L`) and expects HTTP 302. Following the redirect would test the CDN rather than the tag.
 - **User decision:** multiple `bNNNN` tags on one commit resolve to the highest number.
