@@ -8,16 +8,18 @@ Issue #52, part of #31. When an add-support issue for a new llama.cpp release is
 
 ## Goals
 
-### The script writes the three keys
+### The script writes the version file
 
-`scripts/write-llamacpp-version-conf.sh <release-tag>` writes `conf/llamacpp-<release-tag>.env` containing exactly `LLAMA_CPP_VERSION`, `LLAMA_ARG_PORT` and `HF_UI_VERSION`. `LLAMA_CPP_VERSION` is the input tag. `LLAMA_ARG_PORT` is carried over from the previous version file. `HF_UI_VERSION` is derived from the release's git metadata.
+`scripts/write-llamacpp-version-conf.sh <release-tag> <issue-number>` writes `conf/llamacpp-<release-tag>.env`. The file carries the header comments and per-key comments of the existing version files, the three keys `LLAMA_CPP_VERSION`, `LLAMA_ARG_PORT` and `HF_UI_VERSION`, and two metadata comment lines recording the creation date and the backing issue. `LLAMA_CPP_VERSION` is the input tag. The issue number is the second argument, supplied by #31's flow from the add-support issue.
+
+### The file contains exactly the three version keys
 
 ```gherkin
 Scenario: The script writes exactly the three version keys
   Given the release tag v1.1.1 resolves to commit 1579b025 which carries tag b12977
   And conf/llamacpp-v0.5.0.env sets LLAMA_ARG_PORT=8080
-  When scripts/write-llamacpp-version-conf.sh v1.1.1 runs
-  Then conf/llamacpp-v1.1.1.env contains exactly the lines LLAMA_CPP_VERSION=v1.1.1, LLAMA_ARG_PORT=8080 and HF_UI_VERSION=b12977
+  When scripts/write-llamacpp-version-conf.sh v1.1.1 52 runs
+  Then conf/llamacpp-v1.1.1.env contains exactly the three key lines LLAMA_CPP_VERSION=v1.1.1, LLAMA_ARG_PORT=8080 and HF_UI_VERSION=b12977
 ```
 
 ### The derived tag is the bNNNN tag on the release commit
@@ -71,6 +73,35 @@ Scenario: A release with no lower version file stops before writing
   And conf/llamacpp-v0.1.0.env is not created
 ```
 
+### The file carries the header comments of the version files
+
+The header comment block and the per-key comments are the template the existing version files use, with the release tag, the commit and the `bNNNN` tag filled in.
+
+```gherkin
+Scenario: The written file carries the header comments of the version files
+  Given conf/llamacpp-v1.1.1.env has a header comment block for tag v1.1.1
+  When scripts/write-llamacpp-version-conf.sh v1.2.0 52 runs
+  Then the comment lines before LLAMA_CPP_VERSION in conf/llamacpp-v1.2.0.env equal those of conf/llamacpp-v1.1.1.env with v1.1.1 replaced by v1.2.0
+```
+
+### The file records its creation date
+
+```gherkin
+Scenario: The written file records the creation date
+  Given the script runs on 2026-12-09 in UTC
+  When scripts/write-llamacpp-version-conf.sh v1.2.0 52 runs
+  Then conf/llamacpp-v1.2.0.env contains the line # Created: 2026-12-09
+```
+
+### The file records the backing issue
+
+```gherkin
+Scenario: The written file records the backing issue
+  Given the script is run with issue number 52
+  When scripts/write-llamacpp-version-conf.sh v1.2.0 52 runs
+  Then conf/llamacpp-v1.2.0.env contains the line # Backing issue: #52
+```
+
 ## Goals for failure handling
 
 ### A release tag that does not exist stops the script
@@ -82,6 +113,17 @@ Scenario: An unknown release tag stops the script
   Then it exits non-zero
   And stderr names the tag v9.9.9
   And no conf/llamacpp-v9.9.9.env file is created
+```
+
+### A missing issue number stops the script
+
+```gherkin
+Scenario: A run without an issue number stops the script
+  Given the script is run with a release tag and no issue number
+  When the script runs for v1.2.0
+  Then it exits non-zero
+  And stderr names the missing issue number
+  And no conf/llamacpp-v1.2.0.env file is created
 ```
 
 ### A failed network lookup stops the script
@@ -155,21 +197,22 @@ Scenario: The written file passes the bNNNN format check
 
 ### Hand-written v1.1.1 is reproduced
 
-`conf/llamacpp-v1.1.1.env` was written by hand and is untracked. Its three values are the expected output for v1.1.1 and serve as a check on the script.
+`conf/llamacpp-v1.1.1.env` was written by hand and is untracked. Its values and comments are the expected output for v1.1.1 and serve as a check on the script.
 
 ```gherkin
-Scenario: The script reproduces the hand-checked v1.1.1 values
+Scenario: The script reproduces the hand-checked v1.1.1 values and comments
   Given the fixture repository resolves v1.1.1 to commit 1579b025 carrying b12977
   And the previous version file is conf/llamacpp-v0.5.0.env
-  When the script runs for v1.1.1 in a copy of the tree
-  Then the written file's three values equal those in conf/llamacpp-v1.1.1.env
+  When the script runs for v1.1.1 with issue number 52 in a copy of the tree
+  Then the three key lines equal those in conf/llamacpp-v1.1.1.env
+  And the comment lines equal those in conf/llamacpp-v1.1.1.env, except the two metadata lines
 ```
 
 ## Flow
 
 ```mermaid
 graph TB
-    A[Release tag from add-support form] --> B[ls-remote: tag to commit SHA]
+    A[Release tag and issue number] --> B[ls-remote: tag to commit SHA]
     B -->|tag missing| X1[Stop: report tag]
     B --> C[ls-remote: list bNNNN tags]
     C --> D[Keep tags on the same SHA]
@@ -178,7 +221,7 @@ graph TB
     E --> F[Check HF bundle returns 302]
     F -->|not 302| X3[Stop: bundle unresolved]
     F --> G[Carry LLAMA_ARG_PORT from nearest lower file]
-    G --> H[Write conf/llamacpp-tag.env]
+    G --> H[Write conf/llamacpp-tag.env with header, keys and metadata]
 ```
 
 ## Approaches
@@ -200,12 +243,13 @@ The highest-number rule for multiple `bNNNN` tags was chosen by the user.
 
 - Deriving `LLAMA_CPP_VERSION` or `LLAMA_ARG_PORT` from upstream. The port is carried over, not discovered (issue #52 scope).
 - Changing `Dockerfile.rocm`, `build-rocm.sh`, or the workflow. Wiring the script into #31's flow belongs to #31.
-- Writing the header comments the hand-made files carry. The script's output is the three keys only.
 
 ## Decisions
 
-- **My call:** the output is exactly three key lines with no comments, so the file matches the issue's list.
-- **My call:** the previous file is the highest `conf/llamacpp-v*.env` version below the new tag. The script stops if none exists.
+- **My call:** the issue number is a second positional argument, supplied by #31's flow.
+- **My call:** the creation date is the UTC date of the run, written as `YYYY-MM-DD` in a line `# Created: <date>`.
+- **My call:** the backing issue is written as a line `# Backing issue: #<number>`.
+- **My call:** the header and per-key comments come from a template in the script, with the tag, commit and `bNNNN` tag filled in.
 - **My call:** the script refuses to overwrite an existing version file.
 - **My call:** the script writes nothing on any failure, so a failed run leaves the tree unchanged.
 - **My call:** the bundle probe is a request that does not follow redirects (no `curl -L`) and expects HTTP 302. Following the redirect would test the CDN rather than the tag.
