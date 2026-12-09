@@ -193,7 +193,7 @@ The highest-number rule for multiple `bNNNN` tags was chosen by the user.
 - No clone. Lookups use `git ls-remote` only.
 - The upstream repository is `https://github.com/ggml-org/llama.cpp.git`. The script reads it from one variable, so tests can point it at a fixture.
 - The HF bundle check needs network access and is a live check. Tests stub `curl`.
-- The bundle URL form `https://huggingface.co/buckets/ggml-org/llama-ui/resolve/<tag>/dist.tar.gz.sha256` is taken from a build log line. It is not in this repo's sources, so the builder must confirm it against upstream before relying on it.
+- The bundle probe URL is `https://huggingface.co/buckets/ggml-org/llama-ui/resolve/<tag>/dist.tar.gz.sha256`. It was confirmed on 2026-12-09: a request for `b12977` returns HTTP 302 without following redirects. The same tag's `dist.tar.gz` also returns 302, and `build-rocm.sh` logs that bundle as the one it downloads.
 - The script writes one file. It does not commit; #31's flow commits.
 
 ## Non-goals
@@ -208,6 +208,7 @@ The highest-number rule for multiple `bNNNN` tags was chosen by the user.
 - **My call:** the previous file is the highest `conf/llamacpp-v*.env` version below the new tag. The script stops if none exists.
 - **My call:** the script refuses to overwrite an existing version file.
 - **My call:** the script writes nothing on any failure, so a failed run leaves the tree unchanged.
+- **My call:** the bundle probe is a request that does not follow redirects (no `curl -L`) and expects HTTP 302. Following the redirect would test the CDN rather than the tag.
 - **User decision:** multiple `bNNNN` tags on one commit resolve to the highest number.
 
 ## What's left to the builder
