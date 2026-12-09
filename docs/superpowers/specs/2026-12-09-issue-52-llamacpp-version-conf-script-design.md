@@ -6,6 +6,18 @@ Date: 2026-12-09
 
 Issue #52, part of #31. When an add-support issue for a new llama.cpp release is accepted, #31's flow writes `conf/llamacpp-<version>.env` on the branch it creates. Today that file is typed by hand. `HF_UI_VERSION=b12977` in `conf/llamacpp-v1.1.1.env` was looked up manually from the release commit. The script replaces that lookup. It also makes the flow stop with a message when it cannot find a correct value, instead of writing an empty or wrong UI pin.
 
+## Terms
+
+- **Axis**: one of three groups in the project manifest, `llama-cpp`, `amd-rocm` and `amd-arch`. Each group lists the version files for one component. The groups are defined in `docs/superpowers/specs/2026-11-11-project-release-manifest-design.md`, and `scripts/release_manifest_tool.sh` accepts only these three names.
+- **Stem**: a version file's name without its directory and `.env` suffix. The stem `llamacpp-v0.5.0` names `conf/llamacpp-v0.5.0.env`. The manifest lists stems, not paths.
+- **Release tag**: a git tag on the llama.cpp repository, `https://github.com/ggml-org/llama.cpp.git`, such as `v1.1.1`. The **release commit** is the commit the tag points to. For `v1.1.1` that is `1579b02545274244eb159d204218d8dfab37baf0`, which this spec abbreviates to `1579b025`. Checked on 2026-12-09 with `git ls-remote --tags`.
+- **bNNNN build tag**: a second git tag on the same repository, named `b` followed by an integer build number, such as `b12977`. The tag `b12977` points to the same commit as `v1.1.1`. Checked on 2026-12-09: the repository has about 8,300 `bNNNN` tags. Upstream reads these tags with `git describe --tags --match "b[0-9]*"` in `ui/apps/chat/CMakeLists.txt`.
+- **Web UI bundle**: the web chat interface for llama.cpp. Upstream either builds it from its `ui/` source or downloads a prebuilt copy, and compiles the result into the build (`ui/apps/chat/CMakeLists.txt` and `scripts/ui-assets.cmake`, both at tag `v1.1.1`).
+- **Hugging Face bucket `ggml-org/llama-ui`**: the Hugging Face storage that holds prebuilt web UI bundles, one per tag. Upstream sets it with `LLAMA_UI_HF_BUCKET` in `ui/apps/chat/CMakeLists.txt`. The bundle is fetched from `https://huggingface.co/buckets/<bucket>/resolve/<tag>/dist.tar.gz`, as `scripts/ui-assets.cmake` builds that URL.
+- **`dist.tar.gz` and `dist.tar.gz.sha256`**: `dist.tar.gz` is the web UI bundle archive. `dist.tar.gz.sha256` holds its expected SHA-256 checksum. The build downloads the checksum first and the archive second, and it rejects an archive whose checksum does not match (`scripts/ui-assets.cmake`, the download and checksum steps).
+- **`HF_UI_VERSION`**: the build variable that names the bundle tag to download. Upstream sets it from the `HF_UI_VERSION` environment variable, or else from the build number as `b<number>`, or else leaves it empty (`ui/apps/chat/CMakeLists.txt`). In this repository, `src/docker/Dockerfile.rocm` declares it as a build argument (`ARG HF_UI_VERSION`), and `build-rocm.sh` passes the version file's value to it.
+- **Why the version file pins it**: a shallow git clone has no history, so the build cannot count commits to derive the build number. Upstream says so in a comment in `ui/apps/chat/CMakeLists.txt`, at lines 29 and 30 of tag `v1.1.1`. The version file therefore sets the `bNNNN` tag explicitly.
+
 ## Goals
 
 ### The script writes the version file
