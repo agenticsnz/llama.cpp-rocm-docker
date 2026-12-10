@@ -10,7 +10,7 @@ A release is a set of images: the combinations of llama.cpp version, ROCm versio
 
 - One command builds every image of a release, or a pinned part of it.
 - A failure anywhere is loud and ends in a non-zero exit.
-- A mistake in configuration shows up before any long build starts.
+- A mistake in a configuration file shows up before any long build starts.
 - The compatibility check and the push can be swapped without changing this script.
 
 ## Non-goals
@@ -20,6 +20,8 @@ A release is a set of images: the combinations of llama.cpp version, ROCm versio
 - New parameters for `build-rocm.sh` (#58). This script passes it today's `--*-env` path flags.
 - Build numbers in dev image versions (#57).
 - A `latest` option. `build-rocm.sh` keeps deciding which tags an image gets.
+- Checking before the builds that the llama.cpp tag or the ROCm base image exists. A missing one fails that build.
+- Editing the manifest or `conf/`, or switching branches, during a run. This is unsupported: each build reads the files again, but the push uses the tags worked out at the start.
 
 ## Anti-goals
 
@@ -51,10 +53,31 @@ The approaches differ in how the script learns each image's name and tags.
 ## Command
 
 ```
-.cicd/scripts/build-release-images.sh [--pin-llamacpp <value>] [--pin-rocm <value>] [--pin-arch <value>] [--push] [--dry-run] [--verbose]
+.cicd/scripts/build-release-images.sh [--pin-llamacpp <value>] [--pin-rocm <value>] [--pin-arch <value>] [--push] [--dry-run] [--verbose] [-h|--help]
 ```
 
-Exit status is 0 on success, 2 for wrong arguments and 1 for a failed check, build or push. Messages and reports go to stderr.
+Exit status is 0 on success, 2 for wrong arguments and 1 for a failed check, build or push. Messages and reports go to stderr, and stdout carries only the dry run listing and what `build-rocm.sh` and Docker print.
+
+**Reports go to stderr**
+
+```gherkin
+Scenario: Reports go to stderr
+  Given one of two builds fails
+  When the script runs
+  Then the failure report is on stderr and not on stdout
+```
+
+`-h` or `--help` prints usage and exits 0, as `build-rocm.sh` does.
+
+**Help prints usage**
+
+```gherkin
+Scenario: Help prints usage
+  Given any release
+  When the script runs with --help
+  Then it exits 0 with usage on stdout
+```
+
 
 An unknown argument, a pin without a value and a pin given twice are usage errors (the last is my call).
 
@@ -127,6 +150,15 @@ Scenario: A pin outside the manifest stops the run
   Then it exits 1 naming amd-10.2.0 and nothing is built
 ```
 
+**A bad pin is found before anything else**
+
+```gherkin
+Scenario: A bad pin is found before anything else
+  Given the manifest does not list amd-10.2.0
+  When the script runs with --pin-rocm amd-10.2.0
+  Then neither the matrix hook nor build-rocm.sh is called
+```
+
 **An empty axis stops the run**
 
 ```gherkin
@@ -152,7 +184,7 @@ Scenario: An empty axis stops the run
 $MATRIX_SCRIPT --llamacpp <value> --rocm <value> --arch <value>
 ```
 
-The values are as the manifest lists them. It must only read, since it also runs in a dry run. Exit status 0 means compatible, 1 means incompatible with the reason on stderr, and anything else means the check itself failed.
+The values are as the manifest lists them. It must only read, since it also runs in a dry run. Exit status 0 means compatible, 3 means incompatible with the reason on stderr, and anything else means the check itself failed. Status 1 is deliberately not "incompatible", because a script that simply breaks often exits 1.
 
 **The hook receives the manifest values**
 
@@ -163,22 +195,78 @@ Scenario: The hook receives the manifest values
   Then MATRIX_SCRIPT receives --llamacpp llamacpp-v0.5.0 --rocm amd-10.1.0 --arch amd-gfx1200
 ```
 
-An incompatible combination is skipped. It is reported, with the hook's reason, only with `--verbose`.
-
-**An incompatible combination is skipped**
+**The hook runs in a dry run**
 
 ```gherkin
-Scenario: An incompatible combination is skipped
-  Given the hook exits 1 for one of two combinations
+Scenario: The hook runs in a dry run
+  Given a release with one image
+  When the script runs with --dry-run
+  Then MATRIX_SCRIPT is called once
+```
+
+**A relative hook path is taken from the repository root**
+
+```gherkin
+Scenario: A relative hook path is taken from the repository root
+  Given MATRIX_SCRIPT is a path relative to the repository root and the current directory is elsewhere
   When the script runs
-  Then only the other is built and the script exits 0
+  Then that hook is called
+```
+
+The hook's stderr is shown to the caller, except the reason for a skip without `--verbose`. Its stdout is sent to stderr, so it cannot mix into the dry run listing.
+
+**Hook warnings are shown**
+
+```gherkin
+Scenario: Hook warnings are shown
+  Given the hook exits 0 and writes a warning to stderr
+  When the script runs
+  Then stderr holds the warning
+```
+
+**Hook errors are shown**
+
+```gherkin
+Scenario: Hook errors are shown
+  Given the hook exits 1 and writes a message to stderr
+  When the script runs
+  Then stderr holds the message
+```
+
+**Hook output stays out of the listing**
+
+```gherkin
+Scenario: Hook output stays out of the listing
+  Given the hook writes a line to stdout
+  When the script runs with --dry-run
+  Then stdout holds only build lines
+```
+
+An incompatible combination is skipped. It is reported, with the hook's reason, only with `--verbose`.
+
+**An incompatible combination is not built**
+
+```gherkin
+Scenario: An incompatible combination is not built
+  Given the hook exits 3 for one of two combinations
+  When the script runs
+  Then only the other is built
+```
+
+**A skip does not fail the run**
+
+```gherkin
+Scenario: A skip does not fail the run
+  Given the hook exits 3 for one of two combinations and the other builds
+  When the script runs
+  Then it exits 0
 ```
 
 **A skip is silent by default**
 
 ```gherkin
 Scenario: A skip is silent by default
-  Given the hook exits 1 with a reason for one combination
+  Given the hook exits 3 with a reason for one combination
   When the script runs without --verbose
   Then stderr holds neither the combination nor the reason
 ```
@@ -187,7 +275,7 @@ Scenario: A skip is silent by default
 
 ```gherkin
 Scenario: A skip is reported with --verbose
-  Given the hook exits 1 with a reason for one combination
+  Given the hook exits 3 with a reason for one combination
   When the script runs with --verbose
   Then stderr names the combination and gives the reason
 ```
@@ -198,7 +286,7 @@ A gate must not approve an empty set, so the run fails when every combination is
 
 ```gherkin
 Scenario: Nothing left to build fails the run
-  Given the hook exits 1 for every combination
+  Given the hook exits 3 for every combination
   When the script runs
   Then it exits 1 saying nothing is left to build
 ```
@@ -207,7 +295,16 @@ Scenario: Nothing left to build fails the run
 
 ```gherkin
 Scenario: A failed check stops the run
-  Given the hook exits 3 for the second combination
+  Given the hook exits 2 for the second combination
+  When the script runs
+  Then it exits 1 and nothing is built
+```
+
+**A hook that exits 1 is a failed check**
+
+```gherkin
+Scenario: A hook that exits 1 is a failed check
+  Given the hook exits 1 for a combination
   When the script runs
   Then it exits 1 and nothing is built
 ```
@@ -323,6 +420,46 @@ Scenario: All builds succeeding exits 0
   Then it exits 0
 ```
 
+Builds run one after another.
+
+**Images are built one at a time**
+
+```gherkin
+Scenario: Images are built one at a time
+  Given a release with two images
+  When the script runs
+  Then the second build starts after the first has ended
+```
+
+An interrupt or termination signal stops the whole run, with exit status 1 (my call). It is not counted as one failed build.
+
+**An interrupt stops the run**
+
+```gherkin
+Scenario: An interrupt stops the run
+  Given the first of two builds is interrupted with SIGINT
+  When the script runs
+  Then the second build is not started
+```
+
+**An interrupted run does not succeed**
+
+```gherkin
+Scenario: An interrupted run does not succeed
+  Given a build is interrupted with SIGINT
+  When the script runs
+  Then it exits 1
+```
+
+**A termination signal stops the run**
+
+```gherkin
+Scenario: A termination signal stops the run
+  Given the script receives SIGTERM during the first of two builds
+  When that build ends
+  Then the second build is not started
+```
+
 `--verbose` is also passed to `build-rocm.sh` for each real build (my call).
 
 **Verbose reaches the build**
@@ -351,6 +488,15 @@ Scenario: Each image is pushed with its tags
   Given two images with two tags each and every build succeeding
   When the script runs with --push
   Then PUSH_SCRIPT is called twice, each time with one image's two tags
+```
+
+**A relative push path is taken from the repository root**
+
+```gherkin
+Scenario: A relative push path is taken from the repository root
+  Given PUSH_SCRIPT is a path relative to the repository root and the current directory is elsewhere
+  When the script runs with --push
+  Then that script is called
 ```
 
 **Nothing is pushed without --push**
@@ -389,7 +535,16 @@ Scenario: A failed push fails the run
   Then it exits 1 naming that image
 ```
 
-A push script that cannot be run is found before the builds rather than hours later (my call).
+**Every failed push is listed**
+
+```gherkin
+Scenario: Every failed push is listed
+  Given two of three pushes fail
+  When the script runs with --push
+  Then the closing report on stderr names both images
+```
+
+A push script that does not exist or is not executable is found before the builds rather than hours later, and also in a dry run with `--push` (my call).
 
 **A missing push script stops the run early**
 
@@ -398,6 +553,24 @@ Scenario: A missing push script stops the run early
   Given PUSH_SCRIPT names a file that does not exist
   When the script runs with --push
   Then it exits 1 and nothing is built
+```
+
+**A push script that is not executable stops the run early**
+
+```gherkin
+Scenario: A push script that is not executable stops the run early
+  Given PUSH_SCRIPT names a file that is not executable
+  When the script runs with --push
+  Then it exits 1 and nothing is built
+```
+
+**A dry run checks the push script**
+
+```gherkin
+Scenario: A dry run checks the push script
+  Given PUSH_SCRIPT names a file that does not exist
+  When the script runs with --dry-run --push
+  Then it exits 1
 ```
 
 The default push script is a stub until #56 supplies the real one. It exits non-zero, so that `--push` never reports success when nothing was published (my call).
