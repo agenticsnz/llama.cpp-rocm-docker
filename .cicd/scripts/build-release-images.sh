@@ -109,3 +109,22 @@ if [ "$DRY_RUN" = yes ]; then
     fi
     exit 0
 fi
+
+# Extra flags passed to every real build, which carry --verbose when the release run is verbose.
+build_flags=()
+if [ "$VERBOSE" = yes ]; then
+    build_flags+=(--verbose)
+fi
+
+# Combinations whose real build failed, listed together once every build has been tried.
+BUILD_FAILURES=()
+# Builds run one after another in this shell, so an interrupt reaches the trap at once and no later build starts.
+for index in "${!COMBINATIONS[@]}"; do
+    if ! run_build_rocm "${COMBINATIONS[index]}" "${build_flags[@]}"; then
+        BUILD_FAILURES+=("${COMBINATIONS[index]}")
+    fi
+done
+if [ "${#BUILD_FAILURES[@]}" -gt 0 ]; then
+    report_images "Build failed" "${BUILD_FAILURES[@]}"
+    exit 1
+fi
