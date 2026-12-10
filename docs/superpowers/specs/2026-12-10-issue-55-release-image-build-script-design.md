@@ -805,6 +805,64 @@ Scenario: A dry run pushes nothing
   Then IMAGE_PUSH_SCRIPT is only ever called with --check
 ```
 
+## Documentation
+
+`docs/release-build-guide.md` describes the script for someone who has not read this design: its flags and exit statuses, the matrix hook contract and the push script contract. The README links to it (the location and contents are my call).
+
+**The guide documents every flag**
+
+```gherkin
+Scenario: The guide documents every flag
+  Given the flags the script's --help output lists
+  When docs/release-build-guide.md is read
+  Then it names each of them
+```
+
+**The guide documents the exit statuses**
+
+```gherkin
+Scenario: The guide documents the exit statuses
+  Given docs/release-build-guide.md
+  When its exit status table is read
+  Then it has rows for 0, 1 and 2
+```
+
+**The guide documents the matrix hook contract**
+
+```gherkin
+Scenario: The guide documents the matrix hook contract
+  Given docs/release-build-guide.md
+  When its matrix hook section is read
+  Then it gives MATRIX_SCRIPT, the three parameters and the meanings of statuses 0 and 3
+```
+
+**The guide documents the push script contract**
+
+```gherkin
+Scenario: The guide documents the push script contract
+  Given docs/release-build-guide.md
+  When its push script section is read
+  Then it gives IMAGE_PUSH_SCRIPT, --check and --overwrite-existing
+```
+
+**The guide documents which tags may be overwritten**
+
+```gherkin
+Scenario: The guide documents which tags may be overwritten
+  Given docs/release-build-guide.md
+  When its push script section is read
+  Then it says latest and -dev tags may always be overwritten
+```
+
+**The README links the guide**
+
+```gherkin
+Scenario: The README links the guide
+  Given README.md
+  When its links are read
+  Then one points to docs/release-build-guide.md
+```
+
 ## Running from elsewhere
 
 **The script works from any directory**
