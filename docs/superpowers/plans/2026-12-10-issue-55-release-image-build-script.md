@@ -1914,3 +1914,221 @@ test_readme_link() { grep -qF '](docs/release-build-guide.md)' "$SRC/README.md" 
 - [ ] **Step 4: Add one sentence to README.md** under "Building locally": `To build every image of a release, see the [release build guide](docs/release-build-guide.md).`
 - [ ] **Step 5: Verify green** — same command, expected `=== 6 passed, 0 failed ===`; then `bash tests/test_docs.sh`, expected `0 failed`.
 - [ ] **Step 6: Commit** the three files as "Document the release build script"
+
+---
+
+### Task 10: Review findings
+
+**Files:**
+- Modify: `.cicd/scripts/build-release-images.sh`, `.cicd/scripts/release-images.sh`, `.cicd/scripts/release-arguments.sh`, `docs/release-build-guide.md`, `tests/cicd_release_lib.sh`
+- Test: the `tests/test_cicd_release_*.sh` file named above each group
+
+**Interfaces:**
+- Changes: `resolve_image_tags` fails on a `--tag` line without exactly two fields; `apply_pin` rejects a value starting with `-`; the entry script reports `Pushed:`, `Push failed:` and `Not confirmed:` when it exits during the pushes.
+
+- [ ] **Step 1: Extend the fixture.** In the build stub, `STUB_SPACED_TAG=1` prints the tag line as `--tag $image :1.2.0-dev`. In the push stub, a call without `--check` whose arguments contain `$STUB_PUSH_INTERRUPT` (when set) runs `kill -INT "$PPID"; sleep 0.2; exit 1`. The three stubs' `cat > /dev/null` becomes `cat >> "$LOG/stdin"`, and `new_fixture` creates an empty `$LOG/stdin` and exports `STUB_SPACED_TAG=0 STUB_PUSH_INTERRUPT=`.
+- [ ] **Step 2: Write the failing tests**
+
+In `tests/test_cicd_release_combinations.sh`:
+
+**A failing manifest tool stops the run**
+
+```gherkin
+Scenario: A failing manifest tool stops the run
+  Given the manifest tool prints a value and exits 1
+  When list_axis_values runs
+  Then it fails
+```
+
+```bash
+test_manifest_tool_fails() {
+    printf '#!/bin/sh\necho amd-10.1.0\nexit 1\n' > "$REPO/scripts/release_manifest_tool.sh"
+    library; run list_axis_values amd-rocm ''; expect_status 1
+}
+```
+
+
+In `tests/test_cicd_release_images.sh`:
+
+**A malformed tag line is a configuration error**
+
+```gherkin
+Scenario: A malformed tag line is a configuration error
+  Given build-rocm.sh prints a tag line with a space inside the reference
+  When resolve_image_tags runs
+  Then it fails
+```
+
+```bash
+test_malformed_tag_line() { library; export STUB_SPACED_TAG=1; run resolve_image_tags "$COMBINATION"; expect_status 1; }
+```
+
+
+In `tests/test_cicd_release_resolve.sh`:
+
+**Without MATRIX_SCRIPT the default hook is used**
+
+```gherkin
+Scenario: Without MATRIX_SCRIPT the default hook is used
+  Given MATRIX_SCRIPT is not set
+  When the script runs with --dry-run
+  Then stderr holds the default hook's warning that no check was done
+```
+
+```bash
+test_default_hook_used() { unset MATRIX_SCRIPT; release --dry-run; expect_status 0; expect_stderr 'no matrix check was done'; }
+```
+
+**A pin followed by a flag is a usage error**
+
+```gherkin
+Scenario: A pin followed by a flag is a usage error
+  Given a release with one image
+  When the script runs with --pin-rocm --push
+  Then it exits 2 with usage on stderr
+```
+
+```bash
+test_pin_followed_by_flag() { release --pin-rocm --push; expect_status 2; expect_stderr Usage; }
+```
+
+
+In `tests/test_cicd_release_build.sh`:
+
+**Hooks and builds receive no input**
+
+```gherkin
+Scenario: Hooks and builds receive no input
+  Given data is piped into the script and the hooks and builds read standard input
+  When the script runs with --push
+  Then they receive nothing
+```
+
+```bash
+test_children_get_no_input() {
+    export STUB_READ_STDIN=1; printf 'data\n' | "$RELEASE" --push > "$LOG/out" 2> "$LOG/err"
+    expect_eq "$(cat "$LOG/stdin")" ''
+}
+```
+
+**An interrupt is not counted as a failed build**
+
+```gherkin
+Scenario: An interrupt is not counted as a failed build
+  Given the first of two builds is interrupted with SIGINT
+  When the script runs
+  Then stderr reports no failed build
+```
+
+```bash
+test_interrupt_not_a_failure() { export STUB_INTERRUPT=amd-7.14.1; release_with_signals; ! grep -q 'Build failed' "$LOG/err" || fail counted; }
+```
+
+
+In `tests/test_cicd_release_push.sh`:
+
+**Without IMAGE_PUSH_SCRIPT the default push script is used**
+
+```gherkin
+Scenario: Without IMAGE_PUSH_SCRIPT the default push script is used
+  Given IMAGE_PUSH_SCRIPT is not set
+  When the script runs with --push
+  Then stderr holds the default script's message that nothing was pushed
+```
+
+```bash
+test_default_push_used() { unset IMAGE_PUSH_SCRIPT; release --push; expect_status 0; expect_stderr 'no push script is configured'; }
+```
+
+**The default push script is not reported missing**
+
+```gherkin
+Scenario: The default push script is not reported missing
+  Given IMAGE_PUSH_SCRIPT is not set
+  When the script runs with --push
+  Then stderr does not say the push script does not exist
+```
+
+```bash
+test_default_push_present() { unset IMAGE_PUSH_SCRIPT; release --push; ! grep -q 'does not exist' "$LOG/err" || fail warned; }
+```
+
+**An interrupted push run names the pushed images**
+
+```gherkin
+Scenario: An interrupted push run names the pushed images
+  Given the second of three pushes is interrupted
+  When the script runs with --push
+  Then stderr lists the first image as pushed
+```
+
+```bash
+test_interrupted_push_pushed() {
+    write_manifest llamacpp-v0.5.0 'amd-7.14.1 amd-10.1.0 amd-10.2.0' amd-gfx1200; export STUB_PUSH_INTERRUPT=amd-10.1.0
+    release_with_signals --push; expect_status 1; expect_stderr 'Pushed: llamacpp-v0.5.0 amd-7.14.1 amd-gfx1200'
+}
+```
+
+**An interrupted push run names the unconfirmed images**
+
+```gherkin
+Scenario: An interrupted push run names the unconfirmed images
+  Given the second of three pushes is interrupted
+  When the script runs with --push
+  Then stderr lists the second and third images as not confirmed
+```
+
+```bash
+test_interrupted_push_unconfirmed() {
+    write_manifest llamacpp-v0.5.0 'amd-7.14.1 amd-10.1.0 amd-10.2.0' amd-gfx1200; export STUB_PUSH_INTERRUPT=amd-10.1.0
+    release_with_signals --push
+    expect_stderr 'Not confirmed: llamacpp-v0.5.0 amd-10.1.0 amd-gfx1200'; expect_stderr 'Not confirmed: llamacpp-v0.5.0 amd-10.2.0 amd-gfx1200'
+}
+```
+
+
+In `tests/test_cicd_release_docs.sh`:
+
+**The guide names the signals that give status 1**
+
+```gherkin
+Scenario: The guide names the signals that give status 1
+  Given docs/release-build-guide.md
+  When its exit status section is read
+  Then it names INT and TERM
+```
+
+```bash
+test_guide_signals() { section 'Exit status' | grep -q 'INT' && section 'Exit status' | grep -q 'TERM' || fail missing; }
+```
+
+**The guide names the yq requirement**
+
+```gherkin
+Scenario: The guide names the yq requirement
+  Given docs/release-build-guide.md
+  When it is read
+  Then it says yq v4 is required
+```
+
+```bash
+test_guide_yq() { grep -qF 'yq\` v4' "$GUIDE" || grep -qF 'yq v4' "$GUIDE" || fail missing; }
+```
+
+**The guide says how hook input and output are handled**
+
+```gherkin
+Scenario: The guide says how hook input and output are handled
+  Given docs/release-build-guide.md
+  When it is read
+  Then it says hooks get no standard input and their standard output goes to stderr
+```
+
+```bash
+test_guide_hook_streams() { grep -qF 'no standard input' "$GUIDE" && grep -qF 'sent to stderr' "$GUIDE" || fail missing; }
+```
+
+- [ ] **Step 3: Verify red** — run each file. Expected FAIL: the malformed tag line, the pin followed by a flag, both interrupted push tests and the three guide tests. The other six cover behaviour that already works, so prove each by temporarily removing what it guards (the default path, the `< /dev/null`, the `INT` trap, the manifest tool's status check), seeing it fail, and restoring.
+- [ ] **Step 4: Implement.** The three function changes above; an `EXIT` trap, set when pushing starts and cleared after the report, that prints the three lists; and the guide's three additions.
+- [ ] **Step 5: Verify green** — `for suite in tests/test_*.sh; do bash "$suite" || echo "FAILED $suite"; done`. Expected: no `FAILED` line.
+- [ ] **Step 6: Commit** the changed files by name as "Fix the release build review findings"

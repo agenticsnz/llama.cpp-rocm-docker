@@ -110,6 +110,17 @@ Scenario: A repeated pin is a usage error
   Then it exits 2 with usage on stderr
 ```
 
+A pin value that starts with `-` is a missing value.
+
+**A pin followed by a flag is a usage error**
+
+```gherkin
+Scenario: A pin followed by a flag is a usage error
+  Given a release with one image
+  When the script runs with --pin-rocm --push
+  Then it exits 2 with usage on stderr
+```
+
 ## Which images are built
 
 Without pins, the script builds every combination of the three `support` lists. A pin fixes its axis to one value, and every combination of the unpinned axes is built with it. A pin takes the text the manifest lists.
@@ -170,6 +181,17 @@ Scenario: An empty axis stops the run
   Then it exits 1 and nothing is built
 ```
 
+A manifest that cannot be read stops the run, even if the tool printed some values first.
+
+**A failing manifest tool stops the run**
+
+```gherkin
+Scenario: A failing manifest tool stops the run
+  Given the manifest tool prints a value and exits 1
+  When list_axis_values runs
+  Then it fails
+```
+
 ## Order of work
 
 1. Work out the combinations from the manifest and the pins.
@@ -178,6 +200,15 @@ Scenario: An empty axis stops the run
 4. With `--push`, ask the push script whether each image may be pushed.
 5. Build every image.
 6. Push, when asked and when every build succeeded.
+
+**Without MATRIX_SCRIPT the default hook is used**
+
+```gherkin
+Scenario: Without MATRIX_SCRIPT the default hook is used
+  Given MATRIX_SCRIPT is not set
+  When the script runs with --dry-run
+  Then stderr holds the default hook's warning that no check was done
+```
 
 ## Matrix hook
 
@@ -383,6 +414,17 @@ Scenario: A shared tag stops the run
   Then it exits 1 naming the tag and nothing is built
 ```
 
+A `--tag` line that is not exactly a flag and one image reference, for example because a configuration value ends in a space, is a configuration error.
+
+**A malformed tag line is a configuration error**
+
+```gherkin
+Scenario: A malformed tag line is a configuration error
+  Given build-rocm.sh prints a tag line with a space inside the reference
+  When resolve_image_tags runs
+  Then it fails
+```
+
 ## Building
 
 Images are built one at a time. A failed build does not stop the others. When all have been tried, the script exits 1 and lists every failure.
@@ -472,6 +514,26 @@ Scenario: Verbose reaches the build
   Given a release with one image
   When the script runs with --verbose
   Then the real build-rocm.sh call includes --verbose
+```
+
+Hooks and builds are given no standard input.
+
+**Hooks and builds receive no input**
+
+```gherkin
+Scenario: Hooks and builds receive no input
+  Given data is piped into the script and the hooks and builds read standard input
+  When the script runs with --push
+  Then they receive nothing
+```
+
+**An interrupt is not counted as a failed build**
+
+```gherkin
+Scenario: An interrupt is not counted as a failed build
+  Given the first of two builds is interrupted with SIGINT
+  When the script runs
+  Then stderr reports no failed build
 ```
 
 ## Pushing
@@ -760,6 +822,44 @@ Scenario: The report names the pushed images
   Then stderr lists the other image as pushed
 ```
 
+**Without IMAGE_PUSH_SCRIPT the default push script is used**
+
+```gherkin
+Scenario: Without IMAGE_PUSH_SCRIPT the default push script is used
+  Given IMAGE_PUSH_SCRIPT is not set
+  When the script runs with --push
+  Then stderr holds the default script's message that nothing was pushed
+```
+
+**The default push script is not reported missing**
+
+```gherkin
+Scenario: The default push script is not reported missing
+  Given IMAGE_PUSH_SCRIPT is not set
+  When the script runs with --push
+  Then stderr does not say the push script does not exist
+```
+
+An interrupt or termination during the pushes still reports where each image stands.
+
+**An interrupted push run names the pushed images**
+
+```gherkin
+Scenario: An interrupted push run names the pushed images
+  Given the second of three pushes is interrupted
+  When the script runs with --push
+  Then stderr lists the first image as pushed
+```
+
+**An interrupted push run names the unconfirmed images**
+
+```gherkin
+Scenario: An interrupted push run names the unconfirmed images
+  Given the second of three pushes is interrupted
+  When the script runs with --push
+  Then stderr lists the second and third images as not confirmed
+```
+
 ## Dry run
 
 `--dry-run` does steps 1 to 4 and then prints on stdout what would happen: one `build` line per image with its tags and, with `--push`, one `push` line per image (the line formats are my call).
@@ -861,6 +961,33 @@ Scenario: The README links the guide
   Given README.md
   When its links are read
   Then one points to docs/release-build-guide.md
+```
+
+**The guide names the signals that give status 1**
+
+```gherkin
+Scenario: The guide names the signals that give status 1
+  Given docs/release-build-guide.md
+  When its exit status section is read
+  Then it names INT and TERM
+```
+
+**The guide names the yq requirement**
+
+```gherkin
+Scenario: The guide names the yq requirement
+  Given docs/release-build-guide.md
+  When it is read
+  Then it says yq v4 is required
+```
+
+**The guide says how hook input and output are handled**
+
+```gherkin
+Scenario: The guide says how hook input and output are handled
+  Given docs/release-build-guide.md
+  When it is read
+  Then it says hooks get no standard input and their standard output goes to stderr
 ```
 
 ## Running from elsewhere
