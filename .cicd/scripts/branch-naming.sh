@@ -13,22 +13,14 @@ select_branch_label() {
     # The label line currently read from standard input.
     local label_line=""
     while IFS= read -r label_line || [ -n "$label_line" ]; do
-        accepted_label_seen "$label_line" && { accepted_count=$((accepted_count + 1)); selected_label="$label_line"; }
+        case "$label_line" in
+            bug|enhancement|infrastructure|add-targets)
+                accepted_count=$((accepted_count + 1))
+                selected_label="$label_line" ;;
+        esac
     done
     [ "$accepted_count" -eq 1 ] || return 1
     printf '%s\n' "$selected_label"
-}
-
-# Tests whether a label is one of the four labels that name an issue branch.
-# The function matches the label exactly against the accepted list, so similar names do not count.
-# It performs no output and has no side effects.
-# Parameters: $1 is the label to test.
-# Returns: status 0 when the label is one of bug, enhancement, infrastructure or add-targets, status 1 otherwise.
-accepted_label_seen() {
-    case "$1" in
-        bug|enhancement|infrastructure|add-targets) return 0 ;;
-        *) return 1 ;;
-    esac
 }
 
 # Converts one word into a kebab-case fragment made only of lowercase letters, digits and hyphens.
