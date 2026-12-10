@@ -92,6 +92,8 @@ axis. The other copy is reported and discarded.
 Prerequisites, the build procedure, the resulting image and the test
 suites are covered in the [local build guide](docs/local-build-guide.md).
 
+To build every image of a release, see the [release build guide](docs/release-build-guide.md).
+
 ## Contributing
 
 Bug reports, feature requests and add-support requests go through the issue
