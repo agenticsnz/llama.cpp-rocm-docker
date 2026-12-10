@@ -5,6 +5,9 @@
 # It prints the pull request URL as the last line of standard output, and it stops before pushing when there is nothing sensible to open.
 set -euo pipefail
 
+# Stops git from prompting on the terminal, because no script in this flow may prompt.
+export GIT_TERMINAL_PROMPT=0
+
 # The directory holding this script, found from its own path so the repository it acts on is fixed.
 SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPTS_DIR/../.."

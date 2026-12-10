@@ -228,4 +228,38 @@ test_exists_locally() { git branch "$NAME"; branch; expect_status 1; expect_eq "
 #     Then it exits 1 and the current branch is unchanged
 test_exists_on_origin() { git push -q origin "HEAD:refs/heads/$NAME"; branch; expect_status 1; expect_eq "$(current)" "$BASE"; }
 
+# Tests that the branch script acts on the repository holding it when run by its full path from another repository.
+# Expected outcome: the branch is created in the script's repository and the other repository is unchanged.
+# Gherkin:
+#   Scenario: create-issue-branch.sh acts on its own repository
+#     Given the current directory is a different git repository
+#     When create-issue-branch.sh 123 releases/release-1.2.0 runs by its full path
+#     Then the branch is created in the repository holding the script and the other repository is unchanged
+test_acts_on_own_repo() {
+    git init -q -b main "$FIXTURE/other"; git -C "$FIXTURE/other" commit -q --allow-empty -m other
+    cd "$FIXTURE/other" || fail cd
+    branch; expect_status 0
+    expect_eq "$(git -C "$REPO" branch --show-current)" "$NAME"
+    expect_eq "$(git -C "$FIXTURE/other" branch --show-current)" main
+    expect_eq "$(git -C "$FIXTURE/other" branch --list | wc -l)" 1
+}
+
+# Tests that a failed origin query stops the branch script before any branch is created.
+# Expected outcome: exit status 1 and no new branch.
+# Gherkin:
+#   Scenario: A failed origin query stops the branch script
+#     Given git ls-remote against origin fails with a status other than "not found"
+#     When create-issue-branch.sh 123 releases/release-1.2.0 runs
+#     Then it exits 1 and no branch is created
+test_origin_query_fails() { export STUB_ORIGIN_QUERY_FAIL=1; branch; expect_no_branch; }
+
+# Tests that create-issue-branch.sh disables git's terminal prompts for every remote command.
+# Expected outcome: exit status 0, and every fetch or ls-remote recorded by the git stub had GIT_TERMINAL_PROMPT=0.
+# Gherkin:
+#   Scenario: create-issue-branch.sh disables git prompts
+#     Given a ready fixture
+#     When create-issue-branch.sh runs successfully
+#     Then every git command that contacts a remote receives GIT_TERMINAL_PROMPT=0
+test_prompts_disabled() { branch; expect_status 0; expect_prompts_disabled; }
+
 run_tests "$@"

@@ -179,4 +179,27 @@ test_failed_creation() { export STUB_GH_PR_FAIL=1; ready; expect_status 1; }
 #     Then origin still has the branch
 test_stays_pushed() { export STUB_GH_PR_FAIL=1; ready; git -C "$ORIGIN" rev-parse -q --verify "refs/heads/$NAME" > /dev/null || fail gone; }
 
+# Tests that the pull request script acts on the repository holding it when run by its full path from another repository.
+# Expected outcome: the issue branch of the script's repository is pushed, and the command exits 0.
+# Gherkin:
+#   Scenario: open-issue-pr.sh acts on its own repository
+#     Given the current directory is a different git repository
+#     When open-issue-pr.sh 123 releases/release-1.2.0 runs by its full path
+#     Then the issue branch of the repository holding the script is pushed
+test_acts_on_own_repo() {
+    on_issue_branch
+    git init -q -b main "$FIXTURE/other"; cd "$FIXTURE/other" || fail cd
+    pr; expect_status 0
+    expect_eq "$(git -C "$ORIGIN" rev-parse "$NAME")" "$(git -C "$REPO" rev-parse HEAD)"
+}
+
+# Tests that open-issue-pr.sh disables git's terminal prompts for every remote command.
+# Expected outcome: exit status 0, and every fetch, push or ls-remote recorded by the git stub had GIT_TERMINAL_PROMPT=0.
+# Gherkin:
+#   Scenario: open-issue-pr.sh disables git prompts
+#     Given a ready fixture
+#     When open-issue-pr.sh runs successfully
+#     Then every git command that contacts a remote receives GIT_TERMINAL_PROMPT=0
+test_prompts_disabled() { ready; expect_status 0; expect_prompts_disabled; }
+
 run_tests "$@"

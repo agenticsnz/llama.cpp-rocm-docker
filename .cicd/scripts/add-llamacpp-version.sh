@@ -4,6 +4,9 @@
 # It prints the version file path as the last line of standard output, and either makes one commit or leaves the working tree as it was.
 set -euo pipefail
 
+# Stops git from prompting on the terminal, because no script in this flow may prompt.
+export GIT_TERMINAL_PROMPT=0
+
 # The directory holding this script, found from its own path so the repository it acts on is fixed.
 SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPTS_DIR/../.."

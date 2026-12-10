@@ -14,6 +14,8 @@ write_stub() {  # write_stub <name>, body on stdin
 
 make_stubs() {
     write_stub git <<'EOF'
+case "$1" in fetch|push|ls-remote) echo "$1 ${GIT_TERMINAL_PROMPT:-unset}" >> "$LOG/prompt" ;; esac
+[ "$1" = ls-remote ] && [ "$STUB_ORIGIN_QUERY_FAIL" = 1 ] && exit 128
 for arg in "$@"; do
     [ "$arg" = "$UPSTREAM_URL" ] || continue
     echo "$*" >> "$LOG/upstream-git"
@@ -60,6 +62,7 @@ default_stub_settings() {
     export STUB_GH_ISSUE_FAIL=0 STUB_GH_PR_FAIL=0 STUB_PR_URL=https://github.com/example/repo/pull/7
     export STUB_LSREMOTE_FAIL=0 STUB_CURL_CODE=302 STUB_CURL_TIMEOUT=0 STUB_DATE=2026-12-09
     export STUB_TAGS_FILE="$FIXTURE/tags"
+    export STUB_ORIGIN_QUERY_FAIL=0
     # b99999 sits on another commit, so picking the highest tag overall fails every test.
     printf '%s\t%s\n' \
         69ecae922d2b60c1fa8c590279f4e2099af75111 refs/tags/v0.6.0 \
@@ -106,6 +109,11 @@ expect_absent() { [ ! -e "$1" ] || fail "$1 exists"; }
 expect_clean_failure() {
     expect_absent "$REPO/conf/llamacpp-v0.6.0.env"
     git -C "$REPO" diff --quiet HEAD -- build-conf conf || fail "manifest or conf changed"
+}
+
+expect_prompts_disabled() {
+    [ -s "$LOG/prompt" ] || fail "no remote git command was recorded"
+    expect_eq "$(awk '$2 != "0"' "$LOG/prompt" | wc -l)" 0
 }
 
 run_tests() {

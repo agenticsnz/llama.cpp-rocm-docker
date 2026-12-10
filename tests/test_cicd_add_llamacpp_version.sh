@@ -306,7 +306,7 @@ test_existing_file() { echo keep > "$VF"; add; expect_status 1; expect_eq "$(cat
 #     Given the llama-cpp list already holds llamacpp-v0.6.0
 #     When add-llamacpp-version.sh v0.6.0 123 runs
 #     Then it exits 1 and no file is written
-test_already_listed() { sed -i 's/- llamacpp-v0.5.0/&\n    - llamacpp-v0.6.0/' "$MANIFEST"; git commit -qam f; add; expect_status 1; expect_absent "$VF"; }
+test_already_listed() { sed -i 's/- llamacpp-v0.5.0/&\n    - llamacpp-v0.6.0/' "$MANIFEST"; git commit -qam f; add; expect_status 1; expect_absent "$VF"; expect_stderr 'is already listed'; }
 
 # Tests that uncommitted manifest changes stop the script, and that the script keeps the change and writes nothing.
 # Expected outcome: exit status 1, the manifest holds only the uncommitted change, and no version file.
@@ -343,5 +343,29 @@ test_killed_part_way() {
     git add scripts; git commit -qm f
     add; [ "$STATUS" -ne 0 ] || fail "exit 0"; expect_clean_failure
 }
+
+# Tests that a locked git index leaves no trace: the manifest is restored from HEAD and the version file is removed.
+# Expected outcome: exit status 1, the manifest unchanged, and no version file.
+# Gherkin:
+#   Scenario: A locked index leaves no trace
+#     Given .git/index.lock appears just after the manifest is updated
+#     When add-llamacpp-version.sh v0.6.0 123 runs
+#     Then it exits 1, the manifest is unchanged and conf/llamacpp-v0.6.0.env does not exist
+test_locked_index() {
+    mv scripts/release_manifest_tool.sh scripts/real_tool.sh
+    printf '#!/bin/bash\nif [ "$1" = --add ]; then "$(dirname "$0")/real_tool.sh" "$@"; : > .git/index.lock; else exec "$(dirname "$0")/real_tool.sh" "$@"; fi\n' > scripts/release_manifest_tool.sh
+    chmod +x scripts/release_manifest_tool.sh
+    git add scripts; git commit -qm f
+    add; expect_failed
+}
+
+# Tests that add-llamacpp-version.sh disables git's terminal prompts for every remote command.
+# Expected outcome: exit status 0, and every ls-remote recorded by the git stub had GIT_TERMINAL_PROMPT=0.
+# Gherkin:
+#   Scenario: add-llamacpp-version.sh disables git prompts
+#     Given a ready fixture
+#     When add-llamacpp-version.sh runs successfully
+#     Then every git command that contacts a remote receives GIT_TERMINAL_PROMPT=0
+test_prompts_disabled() { add; expect_status 0; expect_prompts_disabled; }
 
 run_tests "$@"
