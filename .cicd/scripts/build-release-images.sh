@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds every image of a release from the manifest, after checking each combination with the matrix hook.
 # With --dry-run it lists the images and their tags instead of building; --push adds the push lines it would run.
-# The phases run in the order of the release build guide: combinations, matrix check, tag resolution, then the dry run listing.
+# The phases run in the order of the release build guide: combinations, matrix check, tag resolution, push checks, builds, then pushes.
 # Stdout carries only the dry run listing and the usage for --help; every other message goes to stderr.
 set -euo pipefail
 unset CDPATH
@@ -36,8 +36,14 @@ MATRIX_SCRIPT="$(resolve_hook_path "${MATRIX_SCRIPT:-}" .cicd/scripts/check-matr
 
 # Path of the push script, taken from IMAGE_PUSH_SCRIPT or the default stub when it is unset.
 PUSH_SCRIPT="$(resolve_hook_path "${IMAGE_PUSH_SCRIPT:-}" .cicd/scripts/push-image.sh)"
-# Whether pushing can run; the push checks in the next phase may set it to no.
+# Whether pushing can run; a push script that does not exist turns it off with a warning, and one that is not executable stops the run.
 PUSH_AVAILABLE=yes
+if [ "$PUSH" = yes ] && [ ! -e "$PUSH_SCRIPT" ]; then
+    PUSH_AVAILABLE=no
+    echo "Warning: push script $PUSH_SCRIPT does not exist; nothing will be pushed." >&2
+elif [ "$PUSH" = yes ] && [ ! -x "$PUSH_SCRIPT" ]; then
+    check_failed "Push script $PUSH_SCRIPT is not executable."
+fi
 
 # Llama.cpp values of the release, narrowed to the pin when one was given; the function reports any failure itself.
 llamacpp_values="$(list_axis_values llama-cpp "$PIN_LLAMACPP")" || exit 1
@@ -97,6 +103,24 @@ if shared_tag="$(find_shared_tag <<< "$all_tags")"; then
     check_failed "Two combinations would both produce the image tag $shared_tag; nothing was built."
 fi
 
+# Asks the push script about every image before any build, so a refused tag stops the run early; a dry run with --push makes the same checks.
+if [ "$PUSH" = yes ] && [ "$PUSH_AVAILABLE" = yes ]; then
+    # Combinations whose image the push script refuses, reported together before the run stops.
+    REFUSALS=()
+    # Tags of one image, split into separate words for the push script.
+    image_tag_words=()
+    for index in "${!COMBINATIONS[@]}"; do
+        read -r -a image_tag_words <<< "${IMAGE_TAGS[index]}"
+        if ! run_push_script "$PUSH_SCRIPT" yes "$OVERWRITE_EXISTING" "${image_tag_words[@]}"; then
+            REFUSALS+=("${COMBINATIONS[index]}")
+        fi
+    done
+    if [ "${#REFUSALS[@]}" -gt 0 ]; then
+        report_images "Push refused" "${REFUSALS[@]}"
+        exit 1
+    fi
+fi
+
 # Lists each image and, with --push, each push when this is a dry run, then ends the run without building.
 if [ "$DRY_RUN" = yes ]; then
     for index in "${!COMBINATIONS[@]}"; do
@@ -124,7 +148,31 @@ for index in "${!COMBINATIONS[@]}"; do
         BUILD_FAILURES+=("${COMBINATIONS[index]}")
     fi
 done
+
+# Repeats the push warning after the builds, so that a long build log does not bury it.
+if [ "$PUSH" = yes ] && [ "$PUSH_AVAILABLE" = no ]; then
+    echo "Warning: push script $PUSH_SCRIPT does not exist; nothing was pushed." >&2
+fi
 if [ "${#BUILD_FAILURES[@]}" -gt 0 ]; then
     report_images "Build failed" "${BUILD_FAILURES[@]}"
+    exit 1
+fi
+
+# Combinations pushed and combinations whose push failed, reported together at the end.
+PUSHED=()
+PUSH_FAILURES=()
+if [ "$PUSH" = yes ] && [ "$PUSH_AVAILABLE" = yes ]; then
+    for index in "${!COMBINATIONS[@]}"; do
+        read -r -a image_tag_words <<< "${IMAGE_TAGS[index]}"
+        if run_push_script "$PUSH_SCRIPT" no "$OVERWRITE_EXISTING" "${image_tag_words[@]}"; then
+            PUSHED+=("${COMBINATIONS[index]}")
+        else
+            PUSH_FAILURES+=("${COMBINATIONS[index]}")
+        fi
+    done
+    report_images "Pushed" "${PUSHED[@]}"
+    report_images "Push failed" "${PUSH_FAILURES[@]}"
+fi
+if [ "${#PUSH_FAILURES[@]}" -gt 0 ]; then
     exit 1
 fi
