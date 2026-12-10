@@ -476,10 +476,10 @@ Scenario: Verbose reaches the build
 With `--push`, and only when every build succeeded, the script calls the push script once per image with all of that image's tags:
 
 ```
-$PUSH_SCRIPT <image:tag> [<image:tag> ...]
+$IMAGE_PUSH_SCRIPT <image:tag> [<image:tag> ...]
 ```
 
-`PUSH_SCRIPT` defaults to `.cicd/scripts/push-image.sh`, with relative paths taken as for the matrix hook. Exit status 0 means the image was pushed. A failed push does not stop the others, and the script then exits 1 listing every failure.
+`IMAGE_PUSH_SCRIPT` defaults to `.cicd/scripts/push-image.sh`, with relative paths taken as for the matrix hook. Exit status 0 means the image was pushed. A failed push does not stop the others, and the script then exits 1 listing every failure.
 
 **Each image is pushed with its tags**
 
@@ -487,14 +487,14 @@ $PUSH_SCRIPT <image:tag> [<image:tag> ...]
 Scenario: Each image is pushed with its tags
   Given two images with two tags each and every build succeeding
   When the script runs with --push
-  Then PUSH_SCRIPT is called twice, each time with one image's two tags
+  Then IMAGE_PUSH_SCRIPT is called twice, each time with one image's two tags
 ```
 
 **A relative push path is taken from the repository root**
 
 ```gherkin
 Scenario: A relative push path is taken from the repository root
-  Given PUSH_SCRIPT is a path relative to the repository root and the current directory is elsewhere
+  Given IMAGE_PUSH_SCRIPT is a path relative to the repository root and the current directory is elsewhere
   When the script runs with --push
   Then that script is called
 ```
@@ -505,7 +505,7 @@ Scenario: A relative push path is taken from the repository root
 Scenario: Nothing is pushed without --push
   Given every build succeeds
   When the script runs
-  Then PUSH_SCRIPT is not called
+  Then IMAGE_PUSH_SCRIPT is not called
 ```
 
 **A failed build prevents all pushing**
@@ -514,7 +514,7 @@ Scenario: Nothing is pushed without --push
 Scenario: A failed build prevents all pushing
   Given one of two builds fails
   When the script runs with --push
-  Then PUSH_SCRIPT is not called
+  Then IMAGE_PUSH_SCRIPT is not called
 ```
 
 **A failed push does not stop the rest**
@@ -552,7 +552,7 @@ A push script that does not exist is a warning, not a failure: the images are bu
 
 ```gherkin
 Scenario: A missing push script is warned about before building
-  Given PUSH_SCRIPT names a file that does not exist
+  Given IMAGE_PUSH_SCRIPT names a file that does not exist
   When the script runs with --push
   Then stderr warns before the first build that nothing will be pushed
 ```
@@ -561,7 +561,7 @@ Scenario: A missing push script is warned about before building
 
 ```gherkin
 Scenario: The warning is repeated after the builds
-  Given PUSH_SCRIPT names a file that does not exist
+  Given IMAGE_PUSH_SCRIPT names a file that does not exist
   When the script runs with --push
   Then stderr warns after the last build that nothing was pushed
 ```
@@ -570,7 +570,7 @@ Scenario: The warning is repeated after the builds
 
 ```gherkin
 Scenario: A missing push script does not stop the builds
-  Given PUSH_SCRIPT names a file that does not exist and a release with two images
+  Given IMAGE_PUSH_SCRIPT names a file that does not exist and a release with two images
   When the script runs with --push
   Then both images are built
 ```
@@ -579,7 +579,7 @@ Scenario: A missing push script does not stop the builds
 
 ```gherkin
 Scenario: A missing push script does not fail the run
-  Given PUSH_SCRIPT names a file that does not exist and every build succeeds
+  Given IMAGE_PUSH_SCRIPT names a file that does not exist and every build succeeds
   When the script runs with --push
   Then it exits 0
 ```
@@ -590,7 +590,7 @@ A push script that exists but is not executable stops the run before any build.
 
 ```gherkin
 Scenario: A push script that is not executable stops the run early
-  Given PUSH_SCRIPT names a file that is not executable
+  Given IMAGE_PUSH_SCRIPT names a file that is not executable
   When the script runs with --push
   Then it exits 1 and nothing is built
 ```
@@ -599,7 +599,7 @@ Scenario: A push script that is not executable stops the run early
 
 ```gherkin
 Scenario: A dry run warns about a missing push script
-  Given PUSH_SCRIPT names a file that does not exist
+  Given IMAGE_PUSH_SCRIPT names a file that does not exist
   When the script runs with --dry-run --push
   Then stderr warns that nothing will be pushed
 ```
@@ -608,7 +608,7 @@ Scenario: A dry run warns about a missing push script
 
 ```gherkin
 Scenario: A dry run lists no push without a push script
-  Given PUSH_SCRIPT names a file that does not exist
+  Given IMAGE_PUSH_SCRIPT names a file that does not exist
   When the script runs with --dry-run --push
   Then stdout has no push line
 ```
@@ -617,20 +617,29 @@ Scenario: A dry run lists no push without a push script
 
 ```gherkin
 Scenario: A dry run rejects a push script that is not executable
-  Given PUSH_SCRIPT names a file that is not executable
+  Given IMAGE_PUSH_SCRIPT names a file that is not executable
   When the script runs with --dry-run --push
   Then it exits 1
 ```
 
-The default push script is a stub until #56 supplies the real one. It exits non-zero, so that `--push` never reports success when nothing was published (my call).
+The default push script is a stub until #56 supplies the real one. It is mainly for testing, so it reports success. It still says on stderr that nothing was pushed (my call).
 
-**The default push script fails**
+**The default push script succeeds**
 
 ```gherkin
-Scenario: The default push script fails
-  Given PUSH_SCRIPT is not set
+Scenario: The default push script succeeds
+  Given IMAGE_PUSH_SCRIPT is not set
   When push-image.sh runs with an image tag
-  Then it exits 1 saying pushing is not implemented
+  Then it exits 0
+```
+
+**The default push script says nothing was pushed**
+
+```gherkin
+Scenario: The default push script says nothing was pushed
+  Given IMAGE_PUSH_SCRIPT is not set
+  When push-image.sh runs with an image tag
+  Then stderr says nothing was pushed
 ```
 
 ## Dry run
@@ -675,7 +684,7 @@ Scenario: A dry run with --push lists the pushes
 Scenario: A dry run pushes nothing
   Given a release with two images
   When the script runs with --dry-run --push
-  Then PUSH_SCRIPT is not called
+  Then IMAGE_PUSH_SCRIPT is not called
 ```
 
 ## Running from elsewhere
