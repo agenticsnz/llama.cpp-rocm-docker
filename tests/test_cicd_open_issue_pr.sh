@@ -1,0 +1,182 @@
+#!/usr/bin/env bash
+# Tests for .cicd/scripts/open-issue-pr.sh: argument checks, the refusals that push nothing, and the push and pull request.
+source "$(dirname "${BASH_SOURCE[0]}")/cicd_test_lib.sh"
+
+NAME=add-targets/issue-123-add-llama-cpp-v0-6-0
+on_issue_branch() { git switch -q -c "$NAME"; git commit -q --allow-empty -m work; }
+pr() { run "$CS/open-issue-pr.sh" "${1:-123}" "${2:-$BASE}"; }
+ready() { on_issue_branch; pr "$@"; }
+expect_nothing_pushed() { expect_status 1; ! git -C "$ORIGIN" rev-parse -q --verify "refs/heads/$NAME" || fail pushed; expect_absent "$LOG/pr--head"; }
+
+# Tests that a missing base branch argument is a usage error.
+# Expected outcome: exit status 2 with usage on stderr.
+# Gherkin:
+#   Scenario: open-issue-pr.sh without a base branch is a usage error
+#     Given a repository on an issue branch
+#     When open-issue-pr.sh 123 runs
+#     Then it exits 2 with usage on stderr
+test_no_base() { on_issue_branch; run "$CS/open-issue-pr.sh" 123; expect_status 2; expect_stderr Usage; }
+
+# Tests that running with no arguments is a usage error.
+# Expected outcome: exit status 2 with usage on stderr.
+# Gherkin:
+#   Scenario: open-issue-pr.sh without any argument is a usage error
+#     Given a repository on an issue branch
+#     When open-issue-pr.sh runs with no arguments
+#     Then it exits 2 with usage on stderr
+test_no_arguments() { on_issue_branch; run "$CS/open-issue-pr.sh"; expect_status 2; expect_stderr Usage; }
+
+# Tests that a non-numeric issue number is rejected as a usage error.
+# Expected outcome: exit status 2 with usage on stderr.
+# Gherkin:
+#   Scenario: open-issue-pr.sh rejects a non-numeric issue number
+#     Given a repository on an issue branch
+#     When open-issue-pr.sh abc releases/release-1.2.0 runs
+#     Then it exits 2 with usage on stderr
+test_non_numeric() { ready abc; expect_status 2; expect_stderr Usage; }
+
+# Tests that the script completes with standard input closed, so it never waits for a terminal.
+# Expected outcome: exit status 0.
+# Gherkin:
+#   Scenario: A script completes with no terminal input
+#     Given standard input is closed
+#     When open-issue-pr.sh 123 releases/release-1.2.0 runs on a ready issue branch
+#     Then it exits 0
+test_no_terminal() { ready; expect_status 0; }
+
+# Tests that the current branch is pushed to origin at the same commit.
+# Expected outcome: origin's branch points at the same commit as HEAD.
+# Gherkin:
+#   Scenario: The current branch is pushed
+#     Given the current branch is an issue branch with one new commit
+#     When open-issue-pr.sh 123 releases/release-1.2.0 runs
+#     Then origin has that branch at the same commit
+test_pushed() { ready; expect_eq "$(git -C "$ORIGIN" rev-parse "$NAME")" "$(git rev-parse HEAD)"; }
+
+# Tests that gh pr create receives the current branch as its head.
+# Expected outcome: the --head value passed to gh is the issue branch name.
+# Gherkin:
+#   Scenario: The pull request head is the current branch
+#     Given the current branch is add-targets/issue-123-add-llama-cpp-v0-6-0
+#     When open-issue-pr.sh 123 releases/release-1.2.0 runs
+#     Then gh pr create receives that branch as head
+test_head() { ready; expect_eq "$(cat "$LOG/pr--head")" "$NAME"; }
+
+# Tests that gh pr create receives the given base branch as its base.
+# Expected outcome: the --base value passed to gh is releases/release-1.2.0.
+# Gherkin:
+#   Scenario: The pull request base is the given branch
+#     Given an issue branch with one new commit
+#     When open-issue-pr.sh 123 releases/release-1.2.0 runs
+#     Then gh pr create receives releases/release-1.2.0 as base
+test_base() { ready; expect_eq "$(cat "$LOG/pr--base")" "$BASE"; }
+
+# Tests that gh pr create receives the issue title as the pull request title.
+# Expected outcome: the --title value passed to gh is "[Add llama.cpp]: v0.6.0".
+# Gherkin:
+#   Scenario: The pull request takes the issue title
+#     Given issue 123 has the title "[Add llama.cpp]: v0.6.0"
+#     When open-issue-pr.sh 123 releases/release-1.2.0 runs
+#     Then gh pr create receives that title
+test_title() { ready; expect_eq "$(cat "$LOG/pr--title")" '[Add llama.cpp]: v0.6.0'; }
+
+# Tests that gh pr create receives a body naming the issue.
+# Expected outcome: the --body value passed to gh is "Refs #123".
+# Gherkin:
+#   Scenario: The pull request body names the issue
+#     Given a readable issue 123
+#     When open-issue-pr.sh 123 releases/release-1.2.0 runs
+#     Then gh pr create receives the body "Refs #123"
+test_body() { ready; expect_eq "$(cat "$LOG/pr--body")" 'Refs #123'; }
+
+# Tests that shell syntax in an issue title reaches gh unchanged and is never evaluated.
+# Expected outcome: the --title value passed to gh is the literal title text.
+# Gherkin:
+#   Scenario: Shell characters in a title are not evaluated
+#     Given issue 125 has the title "Crash on $(reboot) start"
+#     When open-issue-pr.sh 125 releases/release-1.2.0 runs
+#     Then gh pr create receives that title unchanged
+test_shell_title() { export STUB_ISSUE_TITLE='Crash on $(reboot) start'; ready 125; expect_eq "$(cat "$LOG/pr--title")" 'Crash on $(reboot) start'; }
+
+# Tests that the pull request URL printed by gh is the last line of standard output.
+# Expected outcome: the last line of stdout is the URL from the stub.
+# Gherkin:
+#   Scenario: The pull request URL is the last line of stdout
+#     Given gh pr create prints a pull request URL
+#     When open-issue-pr.sh 123 releases/release-1.2.0 succeeds
+#     Then the last line of stdout is that URL
+test_prints_url() { ready; expect_eq "$(tail -n1 "$LOG/out")" "$STUB_PR_URL"; }
+
+# Tests that a detached HEAD stops the script before anything is pushed.
+# Expected outcome: exit status 1 and nothing pushed.
+# Gherkin:
+#   Scenario: A detached HEAD stops the script
+#     Given no branch is checked out
+#     When open-issue-pr.sh 123 releases/release-1.2.0 runs
+#     Then it exits 1 and nothing is pushed
+test_detached() { on_issue_branch; git switch -q --detach; pr; expect_nothing_pushed; }
+
+# Tests that running on the base branch stops the script and leaves origin's base branch unchanged.
+# Expected outcome: exit status 1 and origin's base branch is unchanged.
+# Gherkin:
+#   Scenario: Running on the base branch stops the script
+#     Given the current branch is releases/release-1.2.0
+#     When open-issue-pr.sh 123 releases/release-1.2.0 runs
+#     Then it exits 1 and nothing is pushed
+test_on_base() { git commit -q --allow-empty -m work; local c; c="$(git -C "$ORIGIN" rev-parse "$BASE")"; pr; expect_status 1; expect_eq "$(git -C "$ORIGIN" rev-parse "$BASE")" "$c"; }
+
+# Tests that a branch with no commits beyond the base on origin stops the script.
+# Expected outcome: exit status 1 and nothing pushed.
+# Gherkin:
+#   Scenario: A branch with no new commits stops the script
+#     Given the current branch has no commits beyond origin's releases/release-1.2.0
+#     When open-issue-pr.sh 123 releases/release-1.2.0 runs
+#     Then it exits 1 and nothing is pushed
+test_no_commits() { git switch -q -c "$NAME"; pr; expect_nothing_pushed; }
+
+# Tests that a base branch missing from origin stops the script before anything is pushed.
+# Expected outcome: exit status 1 and nothing pushed.
+# Gherkin:
+#   Scenario: A missing base branch stops the pull request script
+#     Given origin has no branch releases/release-9.9.9
+#     When open-issue-pr.sh 123 releases/release-9.9.9 runs
+#     Then it exits 1 and nothing is pushed
+test_missing_base() { ready 123 releases/release-9.9.9; expect_nothing_pushed; }
+
+# Tests that an issue which gh cannot read stops the script before anything is pushed.
+# Expected outcome: exit status 1 and nothing pushed.
+# Gherkin:
+#   Scenario: An unreadable issue stops the pull request script
+#     Given gh issue view fails for issue 999
+#     When open-issue-pr.sh 999 releases/release-1.2.0 runs
+#     Then it exits 1 and nothing is pushed
+test_unreadable_issue() { export STUB_GH_ISSUE_FAIL=1; ready 999; expect_nothing_pushed; }
+
+# Tests that a rejected push stops the script and gh pr create is never called.
+# Expected outcome: exit status 1, nothing pushed, and no gh pr create call recorded.
+# Gherkin:
+#   Scenario: A failed push opens no pull request
+#     Given origin rejects the push
+#     When open-issue-pr.sh 123 releases/release-1.2.0 runs
+#     Then it exits 1 and gh pr create is not called
+test_failed_push() { printf '#!/bin/sh\nexit 1\n' > "$ORIGIN/hooks/pre-receive"; chmod +x "$ORIGIN/hooks/pre-receive"; ready; expect_nothing_pushed; }
+
+# Tests that a failed gh pr create is reported as a failure.
+# Expected outcome: exit status 1.
+# Gherkin:
+#   Scenario: A failed pull request creation is reported
+#     Given gh pr create fails
+#     When open-issue-pr.sh 123 releases/release-1.2.0 runs
+#     Then it exits 1
+test_failed_creation() { export STUB_GH_PR_FAIL=1; ready; expect_status 1; }
+
+# Tests that a branch pushed before a failed gh pr create stays on origin.
+# Expected outcome: origin still has the issue branch.
+# Gherkin:
+#   Scenario: A pushed branch stays pushed
+#     Given gh pr create fails after the push
+#     When open-issue-pr.sh 123 releases/release-1.2.0 runs
+#     Then origin still has the branch
+test_stays_pushed() { export STUB_GH_PR_FAIL=1; ready; git -C "$ORIGIN" rev-parse -q --verify "refs/heads/$NAME" > /dev/null || fail gone; }
+
+run_tests "$@"
