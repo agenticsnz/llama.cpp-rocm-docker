@@ -22,6 +22,8 @@ source "$SCRIPTS_DIR/llamacpp-upstream.sh"
 source "$SCRIPTS_DIR/llamacpp-version-file.sh"
 # shellcheck source=/dev/null
 source "$SCRIPTS_DIR/version-commit.sh"
+# shellcheck source=/dev/null
+source "$SCRIPTS_DIR/issue-lookup.sh"
 
 # The usage line shown with every argument error.
 USAGE='add-llamacpp-version.sh <release-tag> <issue-number>'
@@ -32,6 +34,8 @@ TAG="$1"
 ISSUE_NUMBER="$2"
 is_release_tag "$TAG" || usage_error "The release tag must have the form vX.Y.Z." "$USAGE"
 is_issue_number "$ISSUE_NUMBER" || usage_error "The issue number must be digits only." "$USAGE"
+# A pull request number is refused before any file is checked, queried or written.
+require_issue_number "$ISSUE_NUMBER"
 
 # The manifest changed by the release_manifest_tool and the version file this run writes.
 MANIFEST=build-conf/project-release.yaml

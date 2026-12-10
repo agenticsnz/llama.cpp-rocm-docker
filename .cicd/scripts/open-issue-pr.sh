@@ -28,6 +28,8 @@ USAGE='open-issue-pr.sh <issue-number> <base-branch>'
 ISSUE_NUMBER="$1"
 BASE_BRANCH="$2"
 is_issue_number "$ISSUE_NUMBER" || usage_error "The issue number must be digits only." "$USAGE"
+# A pull request number is refused before the branch is checked or anything is pushed.
+require_issue_number "$ISSUE_NUMBER"
 
 # The branch checked out now; a detached HEAD has no branch name and stops the run.
 BRANCH="$(git symbolic-ref --quiet --short HEAD)" || check_failed "No branch is checked out; nothing is pushed."

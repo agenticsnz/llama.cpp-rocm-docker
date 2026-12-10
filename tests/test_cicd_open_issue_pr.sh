@@ -278,4 +278,13 @@ test_push_mapping() {
     expect_eq "$(git -C "$ORIGIN" rev-parse "$NAME")" "$(git rev-parse HEAD)"
 }
 
+# Tests that open-issue-pr.sh rejects a pull request number before pushing anything.
+# Expected outcome: exit status 1, nothing pushed, and no gh pr create call.
+# Gherkin:
+#   Scenario: The pull request script rejects a pull request number
+#     Given number 46 is a pull request
+#     When open-issue-pr.sh 46 releases/release-1.2.0 runs
+#     Then it exits 1 and nothing is pushed
+test_rejects_pull_request() { export STUB_ISSUE_KIND=pull; ready 46; expect_nothing_pushed; }
+
 run_tests "$@"

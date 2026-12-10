@@ -38,6 +38,12 @@ case "$1 $2" in
         case "$*" in
             *"--json title"*) printf '%s\n' "$STUB_ISSUE_TITLE" ;;
             *"--json labels"*) for l in $STUB_ISSUE_LABELS; do echo "$l"; done ;;
+            *"--json url"*)
+                case "$STUB_ISSUE_KIND" in
+                    pull) echo "https://github.com/example/repo/pull/$3" ;;
+                    other) echo "https://example.com/elsewhere" ;;
+                    *) echo "https://github.com/example/repo/issues/$3" ;;
+                esac ;;
         esac ;;
     "pr create")
         shift 2
@@ -60,7 +66,7 @@ EOF
 }
 
 default_stub_settings() {
-    export STUB_ISSUE_TITLE='[Add llama.cpp]: v0.6.0' STUB_ISSUE_LABELS=add-targets
+    export STUB_ISSUE_TITLE='[Add llama.cpp]: v0.6.0' STUB_ISSUE_LABELS=add-targets STUB_ISSUE_KIND=issue
     export STUB_GH_ISSUE_FAIL=0 STUB_GH_PR_FAIL=0 STUB_PR_URL=https://github.com/example/repo/pull/7
     export STUB_LSREMOTE_FAIL=0 STUB_CURL_CODE=302 STUB_CURL_TIMEOUT=0 STUB_DATE=2026-12-09
     export STUB_TAGS_FILE="$FIXTURE/tags"

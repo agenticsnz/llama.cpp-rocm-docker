@@ -29,6 +29,8 @@ USAGE='create-issue-branch.sh <issue-number> <base-branch>'
 ISSUE_NUMBER="$1"
 BASE_BRANCH="$2"
 is_issue_number "$ISSUE_NUMBER" || usage_error "The issue number must be digits only." "$USAGE"
+# A pull request number is refused before any label, title or branch is read or created.
+require_issue_number "$ISSUE_NUMBER"
 
 # The issue's labels, read from GitHub, from which exactly one accepted label must be chosen.
 ISSUE_LABELS="$(read_issue_labels "$ISSUE_NUMBER")" || check_failed "Issue $ISSUE_NUMBER could not be read."

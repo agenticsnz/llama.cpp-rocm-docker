@@ -424,4 +424,22 @@ test_manifest_reported() {
 #     Then it exits 0
 test_cdpath() { export CDPATH="$FIXTURE"; cd "$FIXTURE" || fail cd; run repo/.cicd/scripts/add-llamacpp-version.sh v0.6.0 123; expect_status 0; }
 
+# Tests that add-llamacpp-version.sh rejects a pull request number before writing a file.
+# Expected outcome: exit status 1, and no version file written.
+# Gherkin:
+#   Scenario: The version script rejects a pull request number
+#     Given number 46 is a pull request
+#     When add-llamacpp-version.sh v0.6.0 46 runs
+#     Then it exits 1 and no file is written
+test_rejects_pull_request() { export STUB_ISSUE_KIND=pull; add v0.6.0 46; expect_failed; }
+
+# Tests that add-llamacpp-version.sh stops when gh cannot read the issue number, and writes no file.
+# Expected outcome: exit status 1, and no version file written.
+# Gherkin:
+#   Scenario: The version script stops when the number cannot be read
+#     Given gh issue view fails for number 999
+#     When add-llamacpp-version.sh v0.6.0 999 runs
+#     Then it exits 1 and no file is written
+test_number_unreadable() { export STUB_GH_ISSUE_FAIL=1; add v0.6.0 999; expect_failed; }
+
 run_tests "$@"

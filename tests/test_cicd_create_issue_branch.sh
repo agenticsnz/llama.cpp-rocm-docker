@@ -289,4 +289,13 @@ test_reports_failed_fetch() { export STUB_GIT_FAIL=fetch; branch; expect_stderr 
 #     Then it exits 0
 test_cdpath() { export CDPATH="$FIXTURE"; cd "$FIXTURE" || fail cd; run repo/.cicd/scripts/create-issue-branch.sh 123 "$BASE"; expect_status 0; }
 
+# Tests that create-issue-branch.sh rejects a pull request number before creating a branch.
+# Expected outcome: exit status 1 and no new branch.
+# Gherkin:
+#   Scenario: The branch script rejects a pull request number
+#     Given number 46 is a pull request with the label bug
+#     When create-issue-branch.sh 46 releases/release-1.2.0 runs
+#     Then it exits 1 and no branch is created
+test_rejects_pull_request() { export STUB_ISSUE_KIND=pull STUB_ISSUE_LABELS=bug; branch 46; expect_no_branch; }
+
 run_tests "$@"
