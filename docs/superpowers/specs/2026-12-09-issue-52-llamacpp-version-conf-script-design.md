@@ -256,6 +256,44 @@ Scenario: The pull request script reports a failed fetch
   Then stderr says the base branch could not be fetched from origin
 ```
 
+An issue number must name an issue. GitHub numbers issues and pull requests from one sequence and `gh issue view` answers for either, so each script checks the number's URL and rejects a pull request before it changes anything. This means `add-llamacpp-version.sh` also needs `gh`.
+
+**The branch script rejects a pull request number**
+
+```gherkin
+Scenario: The branch script rejects a pull request number
+  Given number 46 is a pull request with the label bug
+  When create-issue-branch.sh 46 releases/release-1.2.0 runs
+  Then it exits 1 and no branch is created
+```
+
+**The version script rejects a pull request number**
+
+```gherkin
+Scenario: The version script rejects a pull request number
+  Given number 46 is a pull request
+  When add-llamacpp-version.sh v0.6.0 46 runs
+  Then it exits 1 and no file is written
+```
+
+**The pull request script rejects a pull request number**
+
+```gherkin
+Scenario: The pull request script rejects a pull request number
+  Given number 46 is a pull request
+  When open-issue-pr.sh 46 releases/release-1.2.0 runs
+  Then it exits 1 and nothing is pushed
+```
+
+**The version script stops when the number cannot be read**
+
+```gherkin
+Scenario: The version script stops when the number cannot be read
+  Given gh issue view fails for number 999
+  When add-llamacpp-version.sh v0.6.0 999 runs
+  Then it exits 1 and no file is written
+```
+
 ## create-issue-branch.sh
 
 The script creates the branch that `CONTRIBUTING.md` requires, `<label>/issue-<number>-<short-description>`, from the base branch as it is on `origin`, and switches to it so the next script commits there. It does not commit or push.
