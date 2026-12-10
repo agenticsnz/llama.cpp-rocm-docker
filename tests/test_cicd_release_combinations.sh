@@ -80,4 +80,16 @@ test_many_combinations() { library; expect_eq "$(list_combinations a $'b\nc' $'d
 #     Then it prints nothing
 test_no_combination() { library; expect_eq "$(list_combinations a b '')" ''; }
 
+# Tests that list_axis_values fails when the manifest tool prints a value but then exits with status 1.
+# Expected outcome: status 1, because a manifest that cannot be read is never treated as a list of values.
+# Gherkin:
+#   Scenario: A failing manifest tool stops the run
+#     Given the manifest tool prints a value and exits 1
+#     When list_axis_values runs
+#     Then it fails
+test_manifest_tool_fails() {
+    printf '#!/bin/sh\necho amd-10.1.0\nexit 1\n' > "$REPO/scripts/release_manifest_tool.sh"
+    library; run list_axis_values amd-rocm ''; expect_status 1
+}
+
 run_tests "$@"

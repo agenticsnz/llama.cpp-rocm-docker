@@ -156,4 +156,25 @@ test_verbose_build() { release --verbose --pin-rocm amd-10.1.0; grep -q ' dry=0 
 #     Then both are built
 test_stdin_not_swallowed() { export STUB_READ_STDIN=1; release; expect_status 0; expect_eq "$(build_count)" 2; }
 
+# Tests that data piped into the release script does not reach the hooks or the builds.
+# Expected outcome: the stdin log written by the stubs is empty.
+# Gherkin:
+#   Scenario: Hooks and builds receive no input
+#     Given data is piped into the script and the hooks and builds read standard input
+#     When the script runs with --push
+#     Then they receive nothing
+test_children_get_no_input() {
+    export STUB_READ_STDIN=1; printf 'data\n' | "$RELEASE" --push > "$LOG/out" 2> "$LOG/err"
+    expect_eq "$(cat "$LOG/stdin")" ''
+}
+
+# Tests that an interrupted build is not reported as a failed build.
+# Expected outcome: stderr has no Build failed line.
+# Gherkin:
+#   Scenario: An interrupt is not counted as a failed build
+#     Given the first of two builds is interrupted with SIGINT
+#     When the script runs
+#     Then stderr reports no failed build
+test_interrupt_not_a_failure() { export STUB_INTERRUPT=amd-7.14.1; release_with_signals; ! grep -q 'Build failed' "$LOG/err" || fail counted; }
+
 run_tests "$@"

@@ -74,4 +74,13 @@ test_pin_empty() { library; local pin='' status=0; apply_pin pin --pin-rocm '' 2
 #     Then its status is 2
 test_pin_twice() { library; local pin=first status=0; apply_pin pin --pin-rocm second 2> /dev/null || status=$?; expect_eq "$status" 2; }
 
+# Tests that apply_pin refuses a value that starts with a dash, so a flag is never stored as a pin value.
+# Expected outcome: the function returns status 2 and the pin variable stays empty.
+# Gherkin:
+#   Scenario: A pin value that starts with a dash is refused
+#     Given an unset pin variable
+#     When apply_pin receives the value -x
+#     Then its status is 2
+test_pin_dash_value() { library; local pin='' status=0; apply_pin pin --pin-rocm -x 2> /dev/null || status=$?; expect_eq "$status" 2; expect_eq "$pin" ''; }
+
 run_tests "$@"

@@ -104,4 +104,13 @@ test_images_listed() { library; run report_images Pushed 'a b c' 'd e f'; expect
 #     Then stderr is empty
 test_no_images_listed() { library; run report_images Pushed; expect_eq "$(cat "$LOG/err")" ''; }
 
+# Tests that resolve_image_tags fails when a --tag line does not have exactly a flag and one image reference.
+# Expected outcome: status 1, because a reference split by a space is a configuration error, not a tag.
+# Gherkin:
+#   Scenario: A malformed tag line is a configuration error
+#     Given build-rocm.sh prints a tag line with a space inside the reference
+#     When resolve_image_tags runs
+#     Then it fails
+test_malformed_tag_line() { library; export STUB_SPACED_TAG=1; run resolve_image_tags "$COMBINATION"; expect_status 1; }
+
 run_tests "$@"

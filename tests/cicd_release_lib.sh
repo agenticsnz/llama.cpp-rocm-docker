@@ -59,13 +59,14 @@ if [ "$dry_run" -eq 1 ]; then
     [ -n "$STUB_SHARED_TAG" ] && image=registry/shared
     echo "--build-arg X=1"
     [ "$STUB_NO_TAG" = 1 ] && exit 0
+    [ "$STUB_SPACED_TAG" = 1 ] && { echo "--tag $image :1.2.0-dev"; exit 0; }
     echo "--tag $image:1.2.0-dev"
     [ "$STUB_TWO_TAGS" = 1 ] && echo "--tag $image:latest"
     exit 0
 fi
 echo "start $combination" >> "$LOG/events"
 echo "building $combination" >&2
-[ "$STUB_READ_STDIN" = 1 ] && cat > /dev/null
+[ "$STUB_READ_STDIN" = 1 ] && cat >> "$LOG/stdin"
 [ "$STUB_INTERRUPT" = "$rocm" ] && { kill -INT "$PPID"; sleep 0.2; exit 1; }
 [ "$STUB_TERMINATE" = "$rocm" ] && { kill -TERM "$PPID"; sleep 0.2; }
 echo "end $combination" >> "$LOG/events"
@@ -83,7 +84,7 @@ write_hook_stubs() {
     write_stub matrix <<'EOF'
 echo "$*" >> "$LOG/matrix"
 echo matrix >> "$LOG/events"
-[ "$STUB_READ_STDIN" = 1 ] && cat > /dev/null
+[ "$STUB_READ_STDIN" = 1 ] && cat >> "$LOG/stdin"
 [ -n "$STUB_MATRIX_STDOUT" ] && echo "$STUB_MATRIX_STDOUT"
 [ -n "$STUB_MATRIX_STDERR" ] && echo "$STUB_MATRIX_STDERR" >&2
 # ROCm value passed to the hook, the axis that the failure settings select on.
@@ -94,10 +95,12 @@ exit 0
 EOF
     write_stub push <<'EOF'
 echo "$*" >> "$LOG/push"
-[ "$STUB_READ_STDIN" = 1 ] && cat > /dev/null
+[ "$STUB_READ_STDIN" = 1 ] && cat >> "$LOG/stdin"
 # Failure list used for this call: the check list for a check, the push list otherwise.
 failing="$STUB_PUSH_FAIL"
 if [ "$1" = --check ]; then echo check >> "$LOG/events"; failing="$STUB_CHECK_FAIL"; else echo push >> "$LOG/events"; fi
+# An interrupt switch fires on a push that is not a check and names the image, then stops the push as an interrupted child would.
+if [ "$1" != --check ] && [ -n "$STUB_PUSH_INTERRUPT" ] && [[ "$*" == *"$STUB_PUSH_INTERRUPT"* ]]; then kill -INT "$PPID"; sleep 0.2; exit 1; fi
 for value in $failing; do [[ "$*" == *"$value"* ]] && exit 1; done
 exit 0
 EOF
@@ -116,6 +119,9 @@ new_fixture() {
     export STUB_DRY_FAIL= STUB_BUILD_FAIL= STUB_SHARED_TAG= STUB_NO_TAG=0 STUB_TWO_TAGS=0 STUB_READ_STDIN=0
     export STUB_INTERRUPT= STUB_TERMINATE= STUB_INCOMPATIBLE= STUB_MATRIX_ERROR= STUB_MATRIX_ERROR_STATUS=2
     export STUB_MATRIX_STDOUT= STUB_MATRIX_STDERR= STUB_CHECK_FAIL= STUB_PUSH_FAIL=
+    # Empty file that the stubs append to when they read standard input, so a test can see what reached them.
+    : > "$LOG/stdin"
+    export STUB_SPACED_TAG=0 STUB_PUSH_INTERRUPT=
     # Path of the release entry script under test in this fixture repository.
     RELEASE="$CS/build-release-images.sh"
 }

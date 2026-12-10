@@ -1,16 +1,16 @@
 # Reads the release build command line and stores each pin and switch in a variable. Sourced, not run.
 
-# Stores a pin value in the named variable, refusing an empty value or a variable that is already set.
-# The function looks up the variable by name, and it refuses an empty value so a bare flag is never stored.
+# Stores a pin value in the named variable, refusing an empty value, a value starting with a dash, or a variable that is already set.
+# The function looks up the variable by name, and it refuses an empty value or one starting with a dash, so a missing value is never taken from the next flag.
 # It stores the value with printf -v, so the caller's variable receives the value and no other variable changes.
 # Parameters: $1 is the name of the pin variable; $2 is the flag, used in the message; $3 is the value given after the flag.
-# Returns: status 0 when the value is stored; status 2 with a message on standard error when the value is empty or the pin was already set.
+# Returns: status 0 when the value is stored; status 2 with a message on standard error when the value is empty, starts with a dash or the pin was already set.
 apply_pin() {
     # Name of the pin variable to store into, looked up through indirection.
     local pin_name="$1"
     # Flag text and value given on the command line for this pin.
     local flag="$2" value="$3"
-    if [ -z "$value" ]; then
+    if [ -z "$value" ] || [[ "$value" == -* ]]; then
         echo "$flag needs a value." >&2
         return 2
     fi

@@ -78,4 +78,31 @@ test_guide_overwrite_rule() { section 'Push script' | grep -qF '`latest` and `-d
 #     Then one points to docs/release-build-guide.md
 test_readme_link() { grep -qF '](docs/release-build-guide.md)' "$SRC/README.md" || fail missing; }
 
+# Tests that the exit status section names the INT and TERM signals that give status 1.
+# Expected outcome: the Exit status section contains both INT and TERM.
+# Gherkin:
+#   Scenario: The guide names the signals that give status 1
+#     Given docs/release-build-guide.md
+#     When its exit status section is read
+#     Then it names INT and TERM
+test_guide_signals() { section 'Exit status' | grep -q 'INT' && section 'Exit status' | grep -q 'TERM' || fail missing; }
+
+# Tests that the guide states the yq version the manifest reading needs.
+# Expected outcome: the guide contains the text "yq v4". The plan's first alternative, a backslash-escaped backtick inside single quotes, never matches the guide, so this check relies on the second alternative.
+# Gherkin:
+#   Scenario: The guide names the yq requirement
+#     Given docs/release-build-guide.md
+#     When it is read
+#     Then it says yq v4 is required
+test_guide_yq() { grep -qF 'yq\` v4' "$GUIDE" || grep -qF 'yq v4' "$GUIDE" || fail missing; }
+
+# Tests that the guide says what input and output the hooks and push script receive and send.
+# Expected outcome: the guide contains the phrases "no standard input" and "sent to stderr".
+# Gherkin:
+#   Scenario: The guide says how hook input and output are handled
+#     Given docs/release-build-guide.md
+#     When it is read
+#     Then it says hooks get no standard input and their standard output goes to stderr
+test_guide_hook_streams() { grep -qF 'no standard input' "$GUIDE" && grep -qF 'sent to stderr' "$GUIDE" || fail missing; }
+
 run_tests "$@"

@@ -20,6 +20,9 @@ Command line: `.cicd/scripts/build-release-images.sh [--pin-llamacpp <value>] [-
 | `-h`, `--help` | Print the usage and exit 0. |
 
 A pin takes the text the manifest lists; a part of a value, such as `amd-10.1`, is not a listed value and stops the run.
+A pin value that starts with a dash is treated as a missing value, so the next flag is never taken as the pin.
+
+Reading the manifest needs yq v4 on the `PATH`, because `scripts/release_manifest_tool.sh` calls it.
 
 Build every image of the release: `.cicd/scripts/build-release-images.sh`
 
@@ -46,6 +49,9 @@ Editing files or switching branches while a run is in progress is not supported,
 | 1 | A check, a build or a push failed, or the run was interrupted by a signal. |
 | 2 | The command line was wrong. |
 
+An interrupt (`INT`) or termination (`TERM`) signal stops the run with status 1.
+The closing report on standard error then lists the images pushed, the pushes that failed and the images not confirmed, so an interrupted push run shows where every image stands.
+
 ## Matrix hook
 
 `MATRIX_SCRIPT` names the script that says whether a combination is compatible; it defaults to `.cicd/scripts/check-matrix.sh`, and a relative path is taken from the repository root.
@@ -58,6 +64,9 @@ It must only read, because it also runs in a dry run.
 | 0 | Compatible; the combination is built. |
 | 3 | Incompatible; the combination is skipped, and its reason on stderr is shown only with `--verbose`. |
 | other | The check itself failed; the run stops before any build and the hook's stderr is shown. |
+
+Hooks are given no standard input, and their standard output is sent to stderr, so it cannot mix into the dry run listing; the push script is treated the same way.
+Each `build-rocm.sh` call is also given no standard input, so no child of the run can consume input meant for the release script.
 
 The default hook is a stub that approves every combination and says on stderr that no matrix check was done.
 A run that skips every combination fails, so an empty set is never approved.

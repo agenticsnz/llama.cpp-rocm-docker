@@ -21,7 +21,7 @@ run_build_rocm() {
 
 # Prints the image tags that build-rocm.sh reports for one combination in a dry run, separated by single spaces.
 # The function runs the dry run, keeps the value of each --tag line, and joins the values onto one line.
-# It fails when the dry run fails or when it prints no tag, because an image without a tag cannot be pushed or checked.
+# It fails when the dry run fails, when it prints no tag, or when a --tag line is not exactly a flag and one reference, because an image without a usable tag cannot be pushed or checked.
 # Parameters: $1 is the combination as "<llama.cpp> <ROCm> <architecture>".
 # Returns: status 0 with the tags on standard output; status 1 when the dry run fails or prints no tag.
 resolve_image_tags() {
@@ -29,12 +29,18 @@ resolve_image_tags() {
     local combination="$1"
     # Full output of the dry run, which holds the --tag lines.
     local output
+    # Value of each --tag line, one per line, taken before the tags are joined.
+    local tag_lines
     # Tags taken from the --tag lines, joined with spaces.
     local tags
     if ! output="$(run_build_rocm "$combination" --dry-run)"; then
         return 1
     fi
-    tags="$(printf '%s\n' "$output" | awk '$1 == "--tag" { print $2 }' | paste -sd' ' -)"
+    # Awk fails when a --tag line is not exactly a flag and one reference, such as a reference split by a space.
+    if ! tag_lines="$(printf '%s\n' "$output" | awk '$1 == "--tag" { if (NF == 2) print $2; else malformed = 1 } END { exit malformed }')"; then
+        return 1
+    fi
+    tags="$(printf '%s\n' "$tag_lines" | paste -sd' ' -)"
     if [ -z "$tags" ]; then
         return 1
     fi
@@ -48,4 +54,14 @@ resolve_image_tags() {
 # Returns: status 0 with the repeated tag on standard output; status 1 when no tag repeats.
 find_shared_tag() {
     awk 'seen[$0]++ { print; found = 1; exit } END { exit !found }'
+}
+
+# Writes the state of the push phase to standard error: the images pushed, the pushes that failed and the images not yet confirmed.
+# The function reports the three lists under their headings, so a run that is interrupted during the pushes still shows where every image stands.
+# It reads the arrays PUSHED, PUSH_FAILURES and NOT_CONFIRMED set by the entry script, and writes nothing for an empty list.
+# Parameters: none. Returns: status 0 after the three reports have been written.
+report_push_progress() {
+    report_images "Pushed" "${PUSHED[@]}"
+    report_images "Push failed" "${PUSH_FAILURES[@]}"
+    report_images "Not confirmed" "${NOT_CONFIRMED[@]}"
 }

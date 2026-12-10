@@ -158,10 +158,14 @@ if [ "${#BUILD_FAILURES[@]}" -gt 0 ]; then
     exit 1
 fi
 
-# Combinations pushed and combinations whose push failed, reported together at the end.
+# Combinations pushed, combinations whose push failed and combinations not yet confirmed, reported together at the end or when the run is interrupted.
 PUSHED=()
 PUSH_FAILURES=()
+NOT_CONFIRMED=()
 if [ "$PUSH" = yes ] && [ "$PUSH_AVAILABLE" = yes ]; then
+    # Every combination starts unconfirmed; the one being pushed stays here until its push returns, so an interrupt lists it.
+    NOT_CONFIRMED=("${COMBINATIONS[@]}")
+    trap 'report_push_progress' EXIT
     for index in "${!COMBINATIONS[@]}"; do
         read -r -a image_tag_words <<< "${IMAGE_TAGS[index]}"
         if run_push_script "$PUSH_SCRIPT" no "$OVERWRITE_EXISTING" "${image_tag_words[@]}"; then
@@ -169,9 +173,10 @@ if [ "$PUSH" = yes ] && [ "$PUSH_AVAILABLE" = yes ]; then
         else
             PUSH_FAILURES+=("${COMBINATIONS[index]}")
         fi
+        NOT_CONFIRMED=("${NOT_CONFIRMED[@]:1}")
     done
-    report_images "Pushed" "${PUSHED[@]}"
-    report_images "Push failed" "${PUSH_FAILURES[@]}"
+    trap - EXIT
+    report_push_progress
 fi
 if [ "${#PUSH_FAILURES[@]}" -gt 0 ]; then
     exit 1

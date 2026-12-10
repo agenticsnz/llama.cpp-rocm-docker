@@ -260,4 +260,22 @@ test_dry_run_push_lines() { release --dry-run --push; expect_eq "$(grep -c '^pus
 #     Then it lists the images of the repository holding it
 test_other_directory() { cd "$FIXTURE"; release --dry-run; expect_status 0; expect_eq "$(grep -c '^build ' "$LOG/out")" 2; }
 
+# Tests that the entry script uses the default matrix hook when MATRIX_SCRIPT is not set.
+# Expected outcome: status 0 and the default hook's warning that no check was done is on stderr.
+# Gherkin:
+#   Scenario: Without MATRIX_SCRIPT the default hook is used
+#     Given MATRIX_SCRIPT is not set
+#     When the script runs with --dry-run
+#     Then stderr holds the default hook's warning that no check was done
+test_default_hook_used() { unset MATRIX_SCRIPT; release --dry-run; expect_status 0; expect_stderr 'no matrix check was done'; }
+
+# Tests that a pin whose value starts with a dash is treated as a missing value, so the next flag is not taken as the pin.
+# Expected outcome: status 2 with the usage on stderr.
+# Gherkin:
+#   Scenario: A pin followed by a flag is a usage error
+#     Given a release with one image
+#     When the script runs with --pin-rocm --push
+#     Then it exits 2 with usage on stderr
+test_pin_followed_by_flag() { release --pin-rocm --push; expect_status 2; expect_stderr Usage; }
+
 run_tests "$@"

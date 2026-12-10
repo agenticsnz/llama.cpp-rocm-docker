@@ -236,4 +236,47 @@ test_check_overwrite() { release --push --overwrite-existing --pin-rocm amd-10.1
 #     Then it exits 1 naming that image
 test_dry_run_refusal() { export STUB_CHECK_FAIL=amd-10.1.0; release --dry-run --push; expect_status 1; expect_stderr 'Push refused: llamacpp-v0.5.0 amd-10.1.0 amd-gfx1200'; }
 
+# Tests that the entry script uses the default push script when IMAGE_PUSH_SCRIPT is not set.
+# Expected outcome: status 0 and the default script's message is on stderr.
+# Gherkin:
+#   Scenario: Without IMAGE_PUSH_SCRIPT the default push script is used
+#     Given IMAGE_PUSH_SCRIPT is not set
+#     When the script runs with --push
+#     Then stderr holds the default script's message that nothing was pushed
+test_default_push_used() { unset IMAGE_PUSH_SCRIPT; release --push; expect_status 0; expect_stderr 'no push script is configured'; }
+
+# Tests that the default push script is not reported as missing.
+# Expected outcome: stderr does not contain the phrase "does not exist".
+# Gherkin:
+#   Scenario: The default push script is not reported missing
+#     Given IMAGE_PUSH_SCRIPT is not set
+#     When the script runs with --push
+#     Then stderr does not say the push script does not exist
+test_default_push_present() { unset IMAGE_PUSH_SCRIPT; release --push; ! grep -q 'does not exist' "$LOG/err" || fail warned; }
+
+# Tests that an interrupt during the pushes still reports the images already pushed.
+# Expected outcome: status 1 and stderr lists the first image as pushed.
+# Gherkin:
+#   Scenario: An interrupted push run names the pushed images
+#     Given the second of three pushes is interrupted
+#     When the script runs with --push
+#     Then stderr lists the first image as pushed
+test_interrupted_push_pushed() {
+    write_manifest llamacpp-v0.5.0 'amd-7.14.1 amd-10.1.0 amd-10.2.0' amd-gfx1200; export STUB_PUSH_INTERRUPT=amd-10.1.0
+    release_with_signals --push; expect_status 1; expect_stderr 'Pushed: llamacpp-v0.5.0 amd-7.14.1 amd-gfx1200'
+}
+
+# Tests that an interrupt during the pushes lists the interrupted image and the later ones as not confirmed.
+# Expected outcome: stderr lists the second and third images as not confirmed.
+# Gherkin:
+#   Scenario: An interrupted push run names the unconfirmed images
+#     Given the second of three pushes is interrupted
+#     When the script runs with --push
+#     Then stderr lists the second and third images as not confirmed
+test_interrupted_push_unconfirmed() {
+    write_manifest llamacpp-v0.5.0 'amd-7.14.1 amd-10.1.0 amd-10.2.0' amd-gfx1200; export STUB_PUSH_INTERRUPT=amd-10.1.0
+    release_with_signals --push
+    expect_stderr 'Not confirmed: llamacpp-v0.5.0 amd-10.1.0 amd-gfx1200'; expect_stderr 'Not confirmed: llamacpp-v0.5.0 amd-10.2.0 amd-gfx1200'
+}
+
 run_tests "$@"
