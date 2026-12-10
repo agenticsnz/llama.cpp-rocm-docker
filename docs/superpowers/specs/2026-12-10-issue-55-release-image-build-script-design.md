@@ -53,7 +53,7 @@ The approaches differ in how the script learns each image's name and tags.
 ## Command
 
 ```
-.cicd/scripts/build-release-images.sh [--pin-llamacpp <value>] [--pin-rocm <value>] [--pin-arch <value>] [--push] [--dry-run] [--verbose] [-h|--help]
+.cicd/scripts/build-release-images.sh [--pin-llamacpp <value>] [--pin-rocm <value>] [--pin-arch <value>] [--push] [--overwrite-existing] [--dry-run] [--verbose] [-h|--help]
 ```
 
 Exit status is 0 on success, 2 for wrong arguments and 1 for a failed check, build or push. Messages and reports go to stderr, and stdout carries only the dry run listing and what `build-rocm.sh` and Docker print.
@@ -476,7 +476,7 @@ Scenario: Verbose reaches the build
 With `--push`, and only when every build succeeded, the script calls the push script once per image with all of that image's tags:
 
 ```
-$IMAGE_PUSH_SCRIPT <image:tag> [<image:tag> ...]
+$IMAGE_PUSH_SCRIPT [--overwrite-existing] <image:tag> [<image:tag> ...]
 ```
 
 `IMAGE_PUSH_SCRIPT` defaults to `.cicd/scripts/push-image.sh`, with relative paths taken as for the matrix hook. Exit status 0 means the image was pushed. A failed push does not stop the others, and the script then exits 1 listing every failure.
@@ -640,6 +640,44 @@ Scenario: The default push script says nothing was pushed
   Given IMAGE_PUSH_SCRIPT is not set
   When push-image.sh runs with an image tag
   Then stderr says nothing was pushed
+```
+
+A push script must refuse to push an image when one of its version tags already exists in the registry, unless it is given `--overwrite-existing`. A refusal pushes none of that image's tags and exits non-zero, so it counts as a failed push. `latest` and `-dev` tags are meant to move and may always be overwritten (my call for `latest`; `-dev` follows from releases staying mutable while `is_dev` is true). The registry check is built and tested in #56. This script only passes the flag on.
+
+**The overwrite flag is passed to the push script**
+
+```gherkin
+Scenario: The overwrite flag is passed to the push script
+  Given a release with one image
+  When the script runs with --push --overwrite-existing
+  Then IMAGE_PUSH_SCRIPT receives --overwrite-existing before the tags
+```
+
+**No overwrite flag is passed by default**
+
+```gherkin
+Scenario: No overwrite flag is passed by default
+  Given a release with one image
+  When the script runs with --push
+  Then IMAGE_PUSH_SCRIPT does not receive --overwrite-existing
+```
+
+**The overwrite flag without --push is a usage error**
+
+```gherkin
+Scenario: The overwrite flag without --push is a usage error
+  Given a release with one image
+  When the script runs with --overwrite-existing and without --push
+  Then it exits 2 with usage on stderr
+```
+
+**The default push script accepts the overwrite flag**
+
+```gherkin
+Scenario: The default push script accepts the overwrite flag
+  Given IMAGE_PUSH_SCRIPT is not set
+  When push-image.sh runs with --overwrite-existing and an image tag
+  Then it exits 0
 ```
 
 ## Dry run
