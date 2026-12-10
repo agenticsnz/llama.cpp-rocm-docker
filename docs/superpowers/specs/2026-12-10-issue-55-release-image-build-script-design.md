@@ -19,6 +19,8 @@ A release is a set of images: the combinations of llama.cpp version, ROCm versio
 - The real push script (#56).
 - New parameters for `build-rocm.sh` (#58). This script passes it today's `--*-env` path flags.
 - Build numbers in dev image versions (#57).
+- Testing that a built image runs. The build host has no AMD GPU; a merge gate on the pull request, requiring an uploaded test report, is being considered separately.
+- Registry credentials. The caller logs in before the run.
 - A `latest` option. `build-rocm.sh` keeps deciding which tags an image gets.
 - Checking before the builds that the llama.cpp tag or the ROCm base image exists. A missing one fails that build.
 - Editing the manifest or `conf/`, or switching branches, during a run. This is unsupported: each build reads the files again, but the push uses the tags worked out at the start.
@@ -173,8 +175,9 @@ Scenario: An empty axis stops the run
 1. Work out the combinations from the manifest and the pins.
 2. Check each against the matrix hook.
 3. Resolve each remaining image with `build-rocm.sh --dry-run`.
-4. Build every image.
-5. Push, when asked and when every build succeeded.
+4. With `--push`, ask the push script whether each image may be pushed.
+5. Build every image.
+6. Push, when asked and when every build succeeded.
 
 ## Matrix hook
 
@@ -487,7 +490,7 @@ $IMAGE_PUSH_SCRIPT [--overwrite-existing] <image:tag> [<image:tag> ...]
 Scenario: Each image is pushed with its tags
   Given two images with two tags each and every build succeeding
   When the script runs with --push
-  Then IMAGE_PUSH_SCRIPT is called twice, each time with one image's two tags
+  Then IMAGE_PUSH_SCRIPT is called twice without --check, each time with one image's two tags
 ```
 
 **A relative push path is taken from the repository root**
@@ -514,7 +517,7 @@ Scenario: Nothing is pushed without --push
 Scenario: A failed build prevents all pushing
   Given one of two builds fails
   When the script runs with --push
-  Then IMAGE_PUSH_SCRIPT is not called
+  Then IMAGE_PUSH_SCRIPT is only ever called with --check
 ```
 
 **A failed push does not stop the rest**
@@ -680,9 +683,86 @@ Scenario: The default push script accepts the overwrite flag
   Then it exits 0
 ```
 
+### Checking before the builds
+
+So that a refusal does not surface after hours of building, the push script is first asked about each image:
+
+```
+$IMAGE_PUSH_SCRIPT --check [--overwrite-existing] <image:tag> [<image:tag> ...]
+```
+
+`--check` pushes nothing. Exit status 0 means the push would be allowed. Any other status stops the run before any build. Every image is checked first, so one run reports every refusal (my call). A dry run with `--push` makes the same checks.
+
+**Each image is checked before the first build**
+
+```gherkin
+Scenario: Each image is checked before the first build
+  Given a release with two images
+  When the script runs with --push
+  Then IMAGE_PUSH_SCRIPT is called with --check for both before the first build
+```
+
+**A refused check stops the run before building**
+
+```gherkin
+Scenario: A refused check stops the run before building
+  Given the check of one image fails
+  When the script runs with --push
+  Then it exits 1 and nothing is built
+```
+
+**Every refused check is reported**
+
+```gherkin
+Scenario: Every refused check is reported
+  Given the checks of two images fail
+  When the script runs with --push
+  Then stderr names both
+```
+
+**The check receives the overwrite flag**
+
+```gherkin
+Scenario: The check receives the overwrite flag
+  Given a release with one image
+  When the script runs with --push --overwrite-existing
+  Then IMAGE_PUSH_SCRIPT receives --check --overwrite-existing before the tags
+```
+
+**A dry run reports a refused check**
+
+```gherkin
+Scenario: A dry run reports a refused check
+  Given the check of one image fails
+  When the script runs with --dry-run --push
+  Then it exits 1 naming that image
+```
+
+**The default push script allows the check**
+
+```gherkin
+Scenario: The default push script allows the check
+  Given IMAGE_PUSH_SCRIPT is not set
+  When push-image.sh runs with --check and an image tag
+  Then it exits 0
+```
+
+### What was pushed
+
+A push can fail part way through a release, so the closing report names the images that were pushed as well as those that were not. A rerun can then be narrowed with pins.
+
+**The report names the pushed images**
+
+```gherkin
+Scenario: The report names the pushed images
+  Given one of two pushes fails
+  When the script runs with --push
+  Then stderr lists the other image as pushed
+```
+
 ## Dry run
 
-`--dry-run` does steps 1 to 3 and then prints on stdout what would happen: one `build` line per image with its tags and, with `--push`, one `push` line per image (the line formats are my call).
+`--dry-run` does steps 1 to 4 and then prints on stdout what would happen: one `build` line per image with its tags and, with `--push`, one `push` line per image (the line formats are my call).
 
 ```
 build llamacpp-v0.5.0 amd-10.1.0 amd-gfx1200: ghcr.io/agenticsnz/llama.cpp-v0.5.0-amd-10.1.0-gfx1200:1.2.0-dev
@@ -722,7 +802,7 @@ Scenario: A dry run with --push lists the pushes
 Scenario: A dry run pushes nothing
   Given a release with two images
   When the script runs with --dry-run --push
-  Then IMAGE_PUSH_SCRIPT is not called
+  Then IMAGE_PUSH_SCRIPT is only ever called with --check
 ```
 
 ## Running from elsewhere
