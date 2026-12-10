@@ -368,4 +368,60 @@ test_locked_index() {
 #     Then every git command that contacts a remote receives GIT_TERMINAL_PROMPT=0
 test_prompts_disabled() { add; expect_status 0; expect_prompts_disabled; }
 
+# Tests that a failed git status check stops the script with exit status 1 and writes no file.
+# Expected outcome: exit status 1, the manifest unchanged, and no version file.
+# Gherkin:
+#   Scenario: A failed manifest status check stops the version script
+#     Given git status fails
+#     When add-llamacpp-version.sh v0.6.0 123 runs
+#     Then it exits 1 and no file is written
+test_failed_status() { export STUB_GIT_FAIL=status; add; expect_failed; }
+
+# Tests that a commit rejected while the index is locked reports which files may still be staged, by name.
+# Expected outcome: stderr says the files may still be staged and names the version file and the manifest.
+# Gherkin:
+#   Scenario: An index that cannot be restored is reported
+#     Given a commit hook that locks the index and rejects the commit
+#     When add-llamacpp-version.sh v0.6.0 123 runs
+#     Then stderr says the files may still be staged and names them
+test_index_report() {
+    printf '#!/bin/sh\n: > "$LOG/index-locked"\nexit 1\n' > .git/hooks/pre-commit; chmod +x .git/hooks/pre-commit
+    add; expect_stderr 'may still be staged'; expect_stderr "$VF"; expect_stderr build-conf/project-release.yaml
+}
+
+# Tests that a manifest which cannot be restored from HEAD is not emptied.
+# Expected outcome: the manifest is not empty after the run.
+# Gherkin:
+#   Scenario: A manifest that cannot be restored is not emptied
+#     Given the commit is rejected and reading the manifest from HEAD fails
+#     When add-llamacpp-version.sh v0.6.0 123 runs
+#     Then the manifest is not empty
+test_manifest_not_emptied() {
+    export STUB_GIT_FAIL=show
+    printf '#!/bin/sh\nexit 1\n' > .git/hooks/pre-commit; chmod +x .git/hooks/pre-commit
+    add; [ -s "$MANIFEST" ] || fail "manifest is empty"
+}
+
+# Tests that a manifest which cannot be restored from HEAD is reported on stderr.
+# Expected outcome: stderr says the manifest was not restored.
+# Gherkin:
+#   Scenario: A manifest that cannot be restored is reported
+#     Given the commit is rejected and reading the manifest from HEAD fails
+#     When add-llamacpp-version.sh v0.6.0 123 runs
+#     Then stderr says the manifest was not restored
+test_manifest_reported() {
+    export STUB_GIT_FAIL=show
+    printf '#!/bin/sh\nexit 1\n' > .git/hooks/pre-commit; chmod +x .git/hooks/pre-commit
+    add; expect_stderr 'was not restored'
+}
+
+# Tests that add-llamacpp-version.sh works when called by a relative path with CDPATH set.
+# Expected outcome: exit status 0.
+# Gherkin:
+#   Scenario: add-llamacpp-version.sh runs with CDPATH set
+#     Given CDPATH is exported
+#     When add-llamacpp-version.sh v0.6.0 123 runs by a relative path
+#     Then it exits 0
+test_cdpath() { export CDPATH="$FIXTURE"; cd "$FIXTURE" || fail cd; run repo/.cicd/scripts/add-llamacpp-version.sh v0.6.0 123; expect_status 0; }
+
 run_tests "$@"

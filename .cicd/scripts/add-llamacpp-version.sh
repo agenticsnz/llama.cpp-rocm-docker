@@ -7,6 +7,9 @@ set -euo pipefail
 # Stops git from prompting on the terminal, because no script in this flow may prompt.
 export GIT_TERMINAL_PROMPT=0
 
+# A relative call with CDPATH set would make cd print a second directory and break the lookup below.
+unset CDPATH
+
 # The directory holding this script, found from its own path so the repository it acts on is fixed.
 SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPTS_DIR/../.."
@@ -39,8 +42,10 @@ CONF_DIR="$PWD/conf"
 # Refuse to overwrite a version file that already exists.
 [ ! -e "$VERSION_FILE" ] || check_failed "$VERSION_FILE already exists."
 
+# The manifest's uncommitted status; a failed status check is not the same thing as a clean manifest.
+MANIFEST_STATUS="$(git status --porcelain -- "$MANIFEST")" || check_failed "The status of $MANIFEST could not be read."
 # Refuse a manifest with uncommitted changes, which the commit would otherwise sweep up.
-[ -z "$(git status --porcelain -- "$MANIFEST")" ] || check_failed "$MANIFEST has uncommitted changes."
+[ -z "$MANIFEST_STATUS" ] || check_failed "$MANIFEST has uncommitted changes."
 
 # The versions the manifest already lists for llama.cpp, read before anything is added.
 LISTED_VERSIONS="$("$PWD/scripts/release_manifest_tool.sh" --list llama-cpp)" \

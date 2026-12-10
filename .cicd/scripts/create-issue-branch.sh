@@ -7,6 +7,9 @@ set -euo pipefail
 # Stops git from prompting on the terminal, because no script in this flow may prompt.
 export GIT_TERMINAL_PROMPT=0
 
+# A relative call with CDPATH set would make cd print a second directory and break the lookup below.
+unset CDPATH
+
 # The directory holding this script, found from its own path so the repository it acts on is fixed.
 SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPTS_DIR/../.."
@@ -39,7 +42,7 @@ BRANCH_NAME="$LABEL/issue-$ISSUE_NUMBER-$DESCRIPTION"
 
 # Fetch the base branch from origin, so the new branch starts from what origin has, not from the local copy.
 git fetch -q origin "+refs/heads/$BASE_BRANCH:refs/remotes/origin/$BASE_BRANCH" \
-    || check_failed "Base branch $BASE_BRANCH is not on origin."
+    || check_failed "Base branch $BASE_BRANCH could not be fetched from origin; it may be missing, or the network or credentials may be at fault."
 
 # Refuse a branch name already in use locally.
 if git show-ref --verify --quiet "refs/heads/$BRANCH_NAME"; then
@@ -56,5 +59,6 @@ case "$ORIGIN_STATUS" in
 esac
 
 # Create the branch at origin's base and switch to it, without tracking, so nothing is pushed.
-git switch -q --no-track -c "$BRANCH_NAME" "origin/$BASE_BRANCH"
+git switch -q --no-track -c "$BRANCH_NAME" "origin/$BASE_BRANCH" \
+    || check_failed "Branch $BRANCH_NAME could not be created from origin/$BASE_BRANCH."
 printf '%s\n' "$BRANCH_NAME"

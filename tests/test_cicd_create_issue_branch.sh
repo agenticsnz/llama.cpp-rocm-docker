@@ -262,4 +262,31 @@ test_origin_query_fails() { export STUB_ORIGIN_QUERY_FAIL=1; branch; expect_no_b
 #     Then every git command that contacts a remote receives GIT_TERMINAL_PROMPT=0
 test_prompts_disabled() { branch; expect_status 0; expect_prompts_disabled; }
 
+# Tests that a failed git switch stops create-issue-branch.sh with exit status 1, not with git's own status.
+# Expected outcome: exit status 1.
+# Gherkin:
+#   Scenario: A failed branch switch exits 1
+#     Given git switch fails
+#     When create-issue-branch.sh 123 releases/release-1.2.0 runs
+#     Then it exits 1
+test_failed_switch() { export STUB_GIT_FAIL=switch; branch; expect_status 1; }
+
+# Tests that a base branch which cannot be fetched is reported as a fetch failure on stderr.
+# Expected outcome: stderr says the base branch could not be fetched from origin.
+# Gherkin:
+#   Scenario: The branch script reports a failed fetch
+#     Given origin cannot be reached
+#     When create-issue-branch.sh 123 releases/release-1.2.0 runs
+#     Then stderr says the base branch could not be fetched from origin
+test_reports_failed_fetch() { export STUB_GIT_FAIL=fetch; branch; expect_stderr 'could not be fetched from origin'; }
+
+# Tests that create-issue-branch.sh works when called by a relative path with CDPATH set.
+# Expected outcome: exit status 0.
+# Gherkin:
+#   Scenario: create-issue-branch.sh runs with CDPATH set
+#     Given CDPATH is exported
+#     When create-issue-branch.sh 123 releases/release-1.2.0 runs by a relative path
+#     Then it exits 0
+test_cdpath() { export CDPATH="$FIXTURE"; cd "$FIXTURE" || fail cd; run repo/.cicd/scripts/create-issue-branch.sh 123 "$BASE"; expect_status 0; }
+
 run_tests "$@"

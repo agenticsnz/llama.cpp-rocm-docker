@@ -202,4 +202,80 @@ test_acts_on_own_repo() {
 #     Then every git command that contacts a remote receives GIT_TERMINAL_PROMPT=0
 test_prompts_disabled() { ready; expect_status 0; expect_prompts_disabled; }
 
+# Tests that a failed commit count stops open-issue-pr.sh with exit status 1 and nothing is pushed.
+# Expected outcome: exit status 1, origin has no issue branch, and gh pr create is not called.
+# Gherkin:
+#   Scenario: A failed commit count exits 1
+#     Given git rev-list fails
+#     When open-issue-pr.sh 123 releases/release-1.2.0 runs
+#     Then it exits 1 and nothing is pushed
+test_failed_commit_count() { export STUB_GIT_FAIL=rev-list; ready; expect_nothing_pushed; }
+
+# Tests that a base branch which cannot be fetched is reported as a fetch failure on stderr.
+# Expected outcome: stderr says the base branch could not be fetched from origin.
+# Gherkin:
+#   Scenario: The pull request script reports a failed fetch
+#     Given origin cannot be reached
+#     When open-issue-pr.sh 123 releases/release-1.2.0 runs
+#     Then stderr says the base branch could not be fetched from origin
+test_reports_failed_fetch() { export STUB_GIT_FAIL=fetch; ready; expect_stderr 'could not be fetched from origin'; }
+
+# Tests that open-issue-pr.sh works when called by a relative path with CDPATH set.
+# Expected outcome: exit status 0.
+# Gherkin:
+#   Scenario: open-issue-pr.sh runs with CDPATH set
+#     Given CDPATH is exported
+#     When open-issue-pr.sh 123 releases/release-1.2.0 runs by a relative path
+#     Then it exits 0
+test_cdpath() { on_issue_branch; export CDPATH="$FIXTURE"; cd "$FIXTURE" || fail cd; run repo/.cicd/scripts/open-issue-pr.sh 123 "$BASE"; expect_status 0; }
+
+# Tests that running on main stops open-issue-pr.sh and leaves origin's main unchanged.
+# Expected outcome: exit status 1 and origin's main is the same commit as before the run.
+# Gherkin:
+#   Scenario: Running on main stops the script
+#     Given the current branch is main with a commit beyond origin's releases/release-1.2.0
+#     When open-issue-pr.sh 123 releases/release-1.2.0 runs
+#     Then it exits 1 and origin's main is unchanged
+test_refuses_main() {
+    git push -q origin "HEAD:refs/heads/main"
+    local before; before="$(git -C "$ORIGIN" rev-parse refs/heads/main)"
+    git switch -q -c main; git commit -q --allow-empty -m work
+    pr; expect_status 1
+    expect_eq "$(git -C "$ORIGIN" rev-parse refs/heads/main)" "$before"
+}
+
+# Tests that an issue branch tracking origin's main, with push.default set to upstream, is pushed to its own name and leaves main alone.
+# Expected outcome: exit status 0, origin's main unchanged, and origin holds the issue branch at HEAD.
+# Gherkin:
+#   Scenario: A branch that tracks main is pushed to its own name
+#     Given an issue branch that tracks origin's main and push.default is upstream
+#     When open-issue-pr.sh 123 releases/release-1.2.0 runs
+#     Then origin's main is unchanged
+test_tracks_main() {
+    git push -q origin "HEAD:refs/heads/main"
+    local before; before="$(git -C "$ORIGIN" rev-parse refs/heads/main)"
+    on_issue_branch
+    git branch -q --set-upstream-to=origin/main "$NAME"; git config push.default upstream
+    pr; expect_status 0
+    expect_eq "$(git -C "$ORIGIN" rev-parse refs/heads/main)" "$before"
+    expect_eq "$(git -C "$ORIGIN" rev-parse "$NAME")" "$(git rev-parse HEAD)"
+}
+
+# Tests that a remote.origin.push mapping of the issue branch to main cannot redirect the push to main.
+# Expected outcome: exit status 0, origin's main unchanged, and origin holds the issue branch at HEAD.
+# Gherkin:
+#   Scenario: A push mapping cannot redirect the push to main
+#     Given remote.origin.push maps the issue branch to main
+#     When open-issue-pr.sh 123 releases/release-1.2.0 runs
+#     Then origin's main is unchanged
+test_push_mapping() {
+    git push -q origin "HEAD:refs/heads/main"
+    local before; before="$(git -C "$ORIGIN" rev-parse refs/heads/main)"
+    git config remote.origin.push "refs/heads/$NAME:refs/heads/main"
+    on_issue_branch
+    pr; expect_status 0
+    expect_eq "$(git -C "$ORIGIN" rev-parse refs/heads/main)" "$before"
+    expect_eq "$(git -C "$ORIGIN" rev-parse "$NAME")" "$(git rev-parse HEAD)"
+}
+
 run_tests "$@"
