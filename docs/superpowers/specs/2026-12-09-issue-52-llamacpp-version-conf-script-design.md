@@ -180,6 +180,82 @@ Scenario: A script completes with no terminal input
   Then it exits 0
 ```
 
+A git command that fails is a failed step like any other: the script exits 1 with a message and never carries git's own status out. Each script also works when called by a relative path with `CDPATH` set.
+
+**A failed branch switch exits 1**
+
+```gherkin
+Scenario: A failed branch switch exits 1
+  Given git switch fails
+  When create-issue-branch.sh 123 releases/release-1.2.0 runs
+  Then it exits 1
+```
+
+**A failed commit count exits 1**
+
+```gherkin
+Scenario: A failed commit count exits 1
+  Given git rev-list fails
+  When open-issue-pr.sh 123 releases/release-1.2.0 runs
+  Then it exits 1 and nothing is pushed
+```
+
+**A failed manifest status check stops the version script**
+
+```gherkin
+Scenario: A failed manifest status check stops the version script
+  Given git status fails
+  When add-llamacpp-version.sh v0.6.0 123 runs
+  Then it exits 1 and no file is written
+```
+
+**create-issue-branch.sh runs with CDPATH set**
+
+```gherkin
+Scenario: create-issue-branch.sh runs with CDPATH set
+  Given CDPATH is exported
+  When create-issue-branch.sh 123 releases/release-1.2.0 runs by a relative path
+  Then it exits 0
+```
+
+**add-llamacpp-version.sh runs with CDPATH set**
+
+```gherkin
+Scenario: add-llamacpp-version.sh runs with CDPATH set
+  Given CDPATH is exported
+  When add-llamacpp-version.sh v0.6.0 123 runs by a relative path
+  Then it exits 0
+```
+
+**open-issue-pr.sh runs with CDPATH set**
+
+```gherkin
+Scenario: open-issue-pr.sh runs with CDPATH set
+  Given CDPATH is exported
+  When open-issue-pr.sh 123 releases/release-1.2.0 runs by a relative path
+  Then it exits 0
+```
+
+A base branch that cannot be fetched is reported as exactly that, since the cause may be the network or credentials as easily as a missing branch.
+
+**The branch script reports a failed fetch**
+
+```gherkin
+Scenario: The branch script reports a failed fetch
+  Given origin cannot be reached
+  When create-issue-branch.sh 123 releases/release-1.2.0 runs
+  Then stderr says the base branch could not be fetched from origin
+```
+
+**The pull request script reports a failed fetch**
+
+```gherkin
+Scenario: The pull request script reports a failed fetch
+  Given origin cannot be reached
+  When open-issue-pr.sh 123 releases/release-1.2.0 runs
+  Then stderr says the base branch could not be fetched from origin
+```
+
 ## create-issue-branch.sh
 
 The script creates the branch that `CONTRIBUTING.md` requires, `<label>/issue-<number>-<short-description>`, from the base branch as it is on `origin`, and switches to it so the next script commits there. It does not commit or push.
@@ -668,6 +744,35 @@ Scenario: Uncommitted manifest changes stop the script
   Then it exits 1 and the manifest keeps that change only
 ```
 
+Cleaning up after a failed run never makes things worse, and says what it could not undo.
+
+**An index that cannot be restored is reported**
+
+```gherkin
+Scenario: An index that cannot be restored is reported
+  Given a commit hook that locks the index and rejects the commit
+  When add-llamacpp-version.sh v0.6.0 123 runs
+  Then stderr says the files may still be staged and names them
+```
+
+**A manifest that cannot be restored is not emptied**
+
+```gherkin
+Scenario: A manifest that cannot be restored is not emptied
+  Given the commit is rejected and reading the manifest from HEAD fails
+  When add-llamacpp-version.sh v0.6.0 123 runs
+  Then the manifest is not empty
+```
+
+**A manifest that cannot be restored is reported**
+
+```gherkin
+Scenario: A manifest that cannot be restored is reported
+  Given the commit is rejected and reading the manifest from HEAD fails
+  When add-llamacpp-version.sh v0.6.0 123 runs
+  Then stderr says the manifest was not restored
+```
+
 ## open-issue-pr.sh
 
 The script pushes the current branch to `origin` and opens a pull request from it into the base branch. It knows nothing about llama.cpp. The title is the issue's title and the body is `Refs #<issue>`, which names the issue as `CONTRIBUTING.md` requires. Title and body are passed to `gh` as data and never evaluated.
@@ -807,6 +912,35 @@ Scenario: A pushed branch stays pushed
   Given gh pr create fails after the push
   When open-issue-pr.sh 123 releases/release-1.2.0 runs
   Then origin still has the branch
+```
+
+No script pushes to `main`. The pull request script refuses to run there, and pushes the current branch to the branch of the same name on `origin`, naming both ends, so that git configuration cannot redirect the push.
+
+**Running on main stops the script**
+
+```gherkin
+Scenario: Running on main stops the script
+  Given the current branch is main with a commit beyond origin's releases/release-1.2.0
+  When open-issue-pr.sh 123 releases/release-1.2.0 runs
+  Then it exits 1 and origin's main is unchanged
+```
+
+**A branch that tracks main is pushed to its own name**
+
+```gherkin
+Scenario: A branch that tracks main is pushed to its own name
+  Given an issue branch that tracks origin's main and push.default is upstream
+  When open-issue-pr.sh 123 releases/release-1.2.0 runs
+  Then origin's main is unchanged
+```
+
+**A push mapping cannot redirect the push to main**
+
+```gherkin
+Scenario: A push mapping cannot redirect the push to main
+  Given remote.origin.push maps the issue branch to main
+  When open-issue-pr.sh 123 releases/release-1.2.0 runs
+  Then origin's main is unchanged
 ```
 
 ## What's left to the builder
