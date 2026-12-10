@@ -544,16 +544,47 @@ Scenario: Every failed push is listed
   Then the closing report on stderr names both images
 ```
 
-A push script that does not exist or is not executable is found before the builds rather than hours later, and also in a dry run with `--push` (my call).
+The push script is checked before the builds, and also in a dry run with `--push`, rather than hours later (my call).
 
-**A missing push script stops the run early**
+A push script that does not exist is a warning, not a failure: the images are built, nothing is pushed, and the run succeeds if the builds did. The warning is given before the builds and repeated after them, so a long build log does not bury it (my call).
+
+**A missing push script is warned about before building**
 
 ```gherkin
-Scenario: A missing push script stops the run early
+Scenario: A missing push script is warned about before building
   Given PUSH_SCRIPT names a file that does not exist
   When the script runs with --push
-  Then it exits 1 and nothing is built
+  Then stderr warns before the first build that nothing will be pushed
 ```
+
+**The warning is repeated after the builds**
+
+```gherkin
+Scenario: The warning is repeated after the builds
+  Given PUSH_SCRIPT names a file that does not exist
+  When the script runs with --push
+  Then stderr warns after the last build that nothing was pushed
+```
+
+**A missing push script does not stop the builds**
+
+```gherkin
+Scenario: A missing push script does not stop the builds
+  Given PUSH_SCRIPT names a file that does not exist and a release with two images
+  When the script runs with --push
+  Then both images are built
+```
+
+**A missing push script does not fail the run**
+
+```gherkin
+Scenario: A missing push script does not fail the run
+  Given PUSH_SCRIPT names a file that does not exist and every build succeeds
+  When the script runs with --push
+  Then it exits 0
+```
+
+A push script that exists but is not executable stops the run before any build.
 
 **A push script that is not executable stops the run early**
 
@@ -564,11 +595,29 @@ Scenario: A push script that is not executable stops the run early
   Then it exits 1 and nothing is built
 ```
 
-**A dry run checks the push script**
+**A dry run warns about a missing push script**
 
 ```gherkin
-Scenario: A dry run checks the push script
+Scenario: A dry run warns about a missing push script
   Given PUSH_SCRIPT names a file that does not exist
+  When the script runs with --dry-run --push
+  Then stderr warns that nothing will be pushed
+```
+
+**A dry run lists no push without a push script**
+
+```gherkin
+Scenario: A dry run lists no push without a push script
+  Given PUSH_SCRIPT names a file that does not exist
+  When the script runs with --dry-run --push
+  Then stdout has no push line
+```
+
+**A dry run rejects a push script that is not executable**
+
+```gherkin
+Scenario: A dry run rejects a push script that is not executable
+  Given PUSH_SCRIPT names a file that is not executable
   When the script runs with --dry-run --push
   Then it exits 1
 ```
